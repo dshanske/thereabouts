@@ -1,0 +1,58 @@
+# Thereabouts
+
+A small, self-hosted venue server: "what places are near here?" for check-ins and posts, without sending your location to a commercial places API. It answers from SQLite venue databases built from open data (OpenStreetMap, optionally Overture Maps places) by [Geogrist](https://github.com/dshanske/geogrist), or by anything that writes the [schema](docs/schema.md).
+
+- **Nearby venues**, ranked by closeness, prominence, whether you're inside the venue's outline, and, given a local time, whether it was open then. Name search by word prefixes.
+- **Containing venues**: the café, the mall it's in and the park around it, smallest first.
+- **Full details** of a venue: address, website, phone, Wikidata, opening hours, names in other languages, its outline and the venue it's part of.
+- **A Pelias-compatible subset**, so clients with a Pelias venue provider (such as Simple Location) can use it unchanged.
+
+It is a single Python program using only the standard library: about 45 MB of memory, under 20 ms per query (measured on a Berlin database of 110,000 venues), and a container with nothing to install. Several databases (regions) can be served at once, and a database replaced on disk is picked up on the next request, without a restart.
+
+Licensed under the Apache License 2.0. The data keeps its own licenses: OpenStreetMap is ODbL, Overture places are CDLA-Permissive-2.0. Show the `attribution` each answer carries.
+
+## Running it
+
+```sh
+docker build -t thereabouts .
+docker run -d --name thereabouts -p 127.0.0.1:3040:8080 \
+    -v /path/to/venues:/data:ro -e THEREABOUTS_KEYS=change-me thereabouts
+curl "http://127.0.0.1:3040/v1/nearby?lat=52.5212&lon=13.3963&key=change-me"
+```
+
+Without Docker: `python3 -m thereabouts` (Python 3.10 or later, with SQLite's R*Tree and FTS5, which standard builds include).
+
+| Setting | Default | |
+|---|---|---|
+| `THEREABOUTS_DATA` | `/data` | colon-separated database files, or folders searched for `*.sqlite` |
+| `THEREABOUTS_LISTEN` | `0.0.0.0:8080` | address and port |
+| `THEREABOUTS_KEYS` | none | comma-separated API keys |
+| `THEREABOUTS_KEYS_FILE` | none | a file of keys, one per line (`#` comments) |
+| `THEREABOUTS_RESCAN` | `60` | seconds between looking for added or removed databases |
+
+Without keys, anyone who can reach the server can query it: bind it to localhost or a private network. Request logs record the endpoint and status only, never coordinates.
+
+See `examples/docker-compose.yml` for serving two Geogrist servers' databases from one container.
+
+## API
+
+`/v1/nearby`, `/v1/containing`, `/v1/venue/{uid}`, `/v1/status`, `/health`, and the Pelias-compatible `/pelias/v1/reverse` and `/pelias/v1/search`. See [docs/api.md](docs/api.md).
+
+## Building databases
+
+With Geogrist, set `venues = true` on a server in its `pipeline.toml`; each part can be turned off:
+
+| Setting | Default | |
+|---|---|---|
+| `venue_sources` | `["osm", "overture"]` | |
+| `venue_outlines` | `true` | outlines, containing queries and the venue hierarchy |
+| `venue_hours` | `true` | opening hours |
+| `venue_extra_kinds` | `true` | airports, stations, peaks, beaches, squares, national parks, named buildings |
+| `venue_ranking` | `true` | prominence and Overture confidence |
+| `venue_details` | `true` | Wikidata, brand, cuisine, socials, email, names in other languages |
+
+## Testing
+
+```sh
+python3 -m unittest -v
+```

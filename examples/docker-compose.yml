@@ -1,0 +1,15 @@
+# Thereabouts serving the venue databases Geogrist writes for two servers ("home" and
+# "travel"): one container answers for both. Geogrist writes <data_dir>/venues/venues.sqlite
+# and renames it into place, and Thereabouts switches to a new file without a restart.
+services:
+  thereabouts:
+    image: thereabouts            # docker build -t thereabouts .
+    restart: unless-stopped
+    ports: ["127.0.0.1:3040:8080"]
+    environment:
+      THEREABOUTS_DATA: /data/home:/data/travel
+      THEREABOUTS_KEYS_FILE: /config/keys.txt   # one API key per line
+    volumes:
+      - ./data/home/venues:/data/home:ro
+      - ./data/travel/venues:/data/travel:ro
+      - ./keys.txt:/config/keys.txt:ro

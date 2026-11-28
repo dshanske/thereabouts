@@ -1,0 +1,227 @@
+"""Venue databases (schema version 1, docs/schema.md): finding, reloading and querying them."""
+
+import glob
+import json
+import math
+import os
+import re
+import sqlite3
+import threading
+
+from . import geometry, hours
+
+SCHEMA_VERSIONS = {1}
+MAX_RADIUS = 5000
+MAX_LIMIT = 50
+# Countries writing the house number after the street.
+NUMBER_AFTER = {"AT", "BA", "BE", "BG", "CH", "CZ", "DE", "DK", "EE", "ES", "FI", "GR", "HR", "HU", "IS", "IT",
+                "LT", "LV", "NL", "NO", "PL", "PT", "RO", "RS", "SE", "SI", "SK", "TR", "BR", "AR", "CL", "MX"}
+
+
+class Database:
+    """One venues.sqlite file. Reopened when the file is replaced (a new inode)."""
+
+    def __init__(self, path):
+        self.path = path
+        self._local = threading.local()
+        self.meta = {}
+        self.inode = None
+        self._load_meta()
+
+    def _load_meta(self):
+        st = os.stat(self.path)
+        with sqlite3.connect(f"file:{self.path}?mode=ro", uri=True) as db:
+            meta = dict(db.execute("SELECT key, value FROM meta"))
+        version = int(meta.get("schema_version", 0))
+        if version not in SCHEMA_VERSIONS:
+            raise ValueError(f"{self.path}: schema version {version}, this server reads {sorted(SCHEMA_VERSIONS)}")
+        for k in ("features", "regions"):
+            if k in meta:
+                try:
+                    meta[k] = json.loads(meta[k])
+                except ValueError:
+                    pass
+        self.meta, self.inode = meta, st.st_ino
+
+    def conn(self):
+        try:
+            st = os.stat(self.path)
+        except FileNotFoundError:
+            st = None
+        if st is not None and st.st_ino != self.inode:
+            self._load_meta()
+        c = getattr(self._local, "conn", None)
+        if c is None or getattr(self._local, "inode", None) != self.inode:
+            c = sqlite3.connect(f"file:{self.path}?mode=ro", uri=True, check_same_thread=False)
+            c.row_factory = sqlite3.Row
+            self._local.conn, self._local.inode = c, self.inode
+        return c
+
+
+class Library:
+    """All databases found under the configured paths (files, or folders searched for *.sqlite)."""
+
+    def __init__(self, paths):
+        self.paths = paths
+        self.dbs = {}
+        self.errors = {}
+        self.scan()
+
+    def scan(self):
+        found = []
+        for p in self.paths:
+            if os.path.isdir(p):
+                found += sorted(glob.glob(os.path.join(p, "**", "*.sqlite"), recursive=True))
+            elif os.path.exists(p):
+                found.append(p)
+        for f in found:
+            if f not in self.dbs:
+                try:
+                    self.dbs[f] = Database(f)
+                    self.errors.pop(f, None)
+                except (ValueError, sqlite3.Error, OSError) as e:
+                    self.errors[f] = str(e)
+        for f in list(self.dbs):
+            if f not in found:
+                del self.dbs[f]
+
+    def status(self):
+        return {"databases": [{"path": d.path, **{k: d.meta.get(k) for k in ("count", "built_at", "generator",
+                                                                              "generator_version", "regions",
+                                                                              "features", "attribution")}}
+                              for d in self.dbs.values()],
+                "errors": self.errors}
+
+    def attribution(self):
+        return "; ".join(sorted({d.meta.get("attribution", "") for d in self.dbs.values()} - {""}))
+
+    # --- Queries --------------------------------------------------------------------------
+
+    def nearby(self, lat, lon, radius=250, limit=10, q="", at=None, kinds=None, sort="rank", outline=False):
+        radius = max(10, min(float(radius), MAX_RADIUS))
+        limit = max(1, min(int(limit), MAX_LIMIT))
+        x0, x1, y0, y1 = geometry.bbox(lat, lon, radius)
+        where, args = ["t.max_lon >= ? AND t.min_lon <= ? AND t.max_lat >= ? AND t.min_lat <= ?"], [x0, x1, y0, y1]
+        match = fts_query(q)
+        if match:
+            where.append("v.id IN (SELECT rowid FROM venue_fts WHERE venue_fts MATCH ?)")
+            args.append(match)
+        if kinds:
+            where.append(f"v.category_key IN ({', '.join('?' for _ in kinds)})")
+            args += list(kinds)
+        sql = f"SELECT v.* FROM venue v JOIN venue_rtree t ON t.id = v.id WHERE {' AND '.join(where)}"
+        found = []
+        for db in self.dbs.values():
+            for row in db.conn().execute(sql, args):
+                d, inside = self._distance(row, lat, lon)
+                if d > radius:
+                    continue
+                found.append((row, d, inside))
+        items = [self._score(row, d, inside, radius, at) for row, d, inside in found]
+        key = (lambda c: (c["distance"], -c["score"])) if sort == "distance" else (lambda c: -c["score"])
+        items.sort(key=key)
+        return [self.card(c.pop("_row"), c, outline) for c in items[:limit]]
+
+    def containing(self, lat, lon, limit=10, outline=False):
+        """Venues whose outline holds the point, smallest first."""
+        limit = max(1, min(int(limit), MAX_LIMIT))
+        sql = ("SELECT v.* FROM venue v JOIN venue_rtree t ON t.id = v.id WHERE v.outline IS NOT NULL "
+               "AND t.min_lon <= ? AND t.max_lon >= ? AND t.min_lat <= ? AND t.max_lat >= ?")
+        hits = []
+        for db in self.dbs.values():
+            for row in db.conn().execute(sql, (lon, lon, lat, lat)):
+                if geometry.contains(geometry.parse_wkb(row["outline"]), lat, lon):
+                    hits.append(row)
+        hits.sort(key=lambda r: r["area"] or 0)
+        return [self.card(r, {"distance": 0, "inside": True}, outline) for r in hits[:limit]]
+
+    def get(self, uid, outline=False):
+        for db in self.dbs.values():
+            row = db.conn().execute("SELECT * FROM venue WHERE uid = ?", (uid,)).fetchone()
+            if row:
+                return self.card(row, {}, outline)
+        return None
+
+    # --- Ranking and cards ---------------------------------------------------------------------
+
+    @staticmethod
+    def _distance(row, lat, lon):
+        if row["outline"] is not None:
+            try:
+                if geometry.contains(geometry.parse_wkb(row["outline"]), lat, lon):
+                    return 0.0, True
+            except ValueError:
+                pass
+        return geometry.distance_m(lat, lon, row["lat"], row["lon"]), False
+
+    @staticmethod
+    def _score(row, d, inside, radius, at):
+        """Higher is better: closeness, prominence, being inside, and open at the given local
+        time. A venue you're inside counts as a quarter of its width away: a small building is
+        as good as at hand, while a large park ranks behind the café you're standing at in it."""
+        effective = math.sqrt(row["area"] or 0) / 4 if inside else d
+        closeness = max(0.0, 1 - effective / radius)
+        prominence = row["prominence"] if row["prominence"] is not None else 0.3
+        score = 0.6 * closeness + 0.4 * prominence + (0.1 if inside else 0.0)
+        open_now = None
+        if at is not None and row["opening_hours"]:
+            open_now = hours.is_open(row["opening_hours"], at)
+            if open_now is False:
+                score *= 0.8 if inside else 0.4  # inside it: the hours may be out of date
+            elif open_now:
+                score += 0.05
+        return {"_row": row, "distance": round(d), "inside": inside, "score": round(score, 4), "open": open_now}
+
+    def card(self, row, extra, outline=False):
+        cc = row["country_code"]
+        number, street = row["street_number"], row["street"]
+        street_address = None
+        if street:
+            street_address = (f"{street} {number}" if cc in NUMBER_AFTER else f"{number} {street}") if number else street
+        card = {
+            "type": "card", "uid": row["uid"], "name": row["name"], "source": row["source"],
+            "category": row["category"], "category-key": row["category_key"],
+            "overture-category": row["overture_category"],
+            "latitude": row["lat"], "longitude": row["lon"],
+            "street-number": number, "street": street, "street-address": street_address,
+            "locality": row["locality"], "region": row["region"],
+            "region-code": row["region"] if row["region"] and re.match(r"^[A-Z]{2}$", row["region"]) else None,
+            "postal-code": row["postcode"], "country-code": cc,
+            "url": row["url"] or wikipedia_url(row["wikipedia"]), "tel": row["phone"], "email": row["email"],
+            "photo": row["photo"], "wikipedia": row["wikipedia"], "wikidata": row["wikidata"],
+            "brand": row["brand"], "cuisine": row["cuisine"], "opening-hours": row["opening_hours"],
+            "names": _json(row["names"]), "alt-names": _json(row["alt_names"]), "socials": _json(row["socials"]),
+            "extra": _json(row["extra"]), "prominence": row["prominence"], "confidence": row["confidence"],
+            "area": round(row["area"]) if row["area"] else None, "parent": row["parent"],
+        }
+        for k in ("distance", "inside", "score", "open"):
+            if k in extra:
+                card[k] = extra[k]
+        if outline and row["outline"] is not None:
+            card["outline"] = geometry.to_geojson(geometry.parse_wkb(row["outline"]))
+        return {k: v for k, v in card.items() if v is not None and v != ""}
+
+
+def _json(v):
+    if not v:
+        return None
+    try:
+        return json.loads(v)
+    except ValueError:
+        return None
+
+
+def wikipedia_url(tag):
+    """https://de.wikipedia.org/wiki/... from an OSM wikipedia tag such as "de:Pergamonmuseum"."""
+    if not tag or ":" not in tag:
+        return None
+    lang, title = tag.split(":", 1)
+    if not re.match(r"^[a-z-]{2,12}$", lang):
+        return None
+    return f"https://{lang}.wikipedia.org/wiki/{title.strip().replace(' ', '_')}"
+
+
+def fts_query(q):
+    """An FTS5 query matching every word of q as a prefix ("pergam mus" -> pergam* mus*)."""
+    words = re.findall(r"\w+", q or "", re.UNICODE)
+    return " ".join(f'"{w}"*' for w in words[:8])

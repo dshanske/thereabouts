@@ -1,0 +1,56 @@
+# Thereabouts API, version 1
+
+All endpoints are `GET` and answer JSON. When the server has API keys, every endpoint except `/health` needs one: `key=` (or `api_key=`) in the query, or `Authorization: Bearer KEY`. Coordinates are WGS 84 decimal degrees.
+
+## `/v1/nearby`
+
+Venues near a point, best first.
+
+| Parameter | Default | |
+|---|---|---|
+| `lat`, `lon` | required | |
+| `radius` | `250` | metres, 10–5000 |
+| `limit` | `10` | 1–50 |
+| `q` | | only venues whose name (or alternate name) has words starting with these words: `q=pergam mus` |
+| `kinds` | | comma-separated category keys: `amenity,shop` |
+| `at` | | local time at the location, `2026-11-28T14:30`, to rank venues closed then lower |
+| `sort` | `rank` | `rank`, or `distance` (nearest first) |
+| `outline` | `0` | `1` adds each venue's outline as GeoJSON |
+
+Ranking combines closeness, prominence (Wikidata, website, size, Overture confidence), whether the point is inside the venue's outline (a venue you're inside counts as a quarter of its width away, so a café in a park ranks above the park), and, with `at`, whether it was open. A closed venue keeps 40% of its score, or 80% when you're inside it, since the hours may be out of date.
+
+```json
+{"items": [{"type": "card", "uid": "osm:way/313659704", "name": "Pergamonmuseum", "source": "osm+overture",
+            "category": "museum", "category-key": "tourism", "latitude": 52.5209, "longitude": 13.3965,
+            "street-address": "Bodestraße 1-3", "locality": "Berlin", "postal-code": "10178", "country-code": "DE",
+            "url": "https://www.smb.museum/...", "wikidata": "Q154741", "opening-hours": "off",
+            "parent": "osm:way/330840129", "area": 10834, "prominence": 0.918,
+            "distance": 0, "inside": true, "score": 0.80, "open": false}],
+ "attribution": "© OpenStreetMap contributors (ODbL); Overture Maps Foundation (CDLA-Permissive-2.0)"}
+```
+
+Field names follow [h-card](https://microformats.org/wiki/h-card) where one exists (`street-address`, `locality`, `postal-code`, `tel`, `url`, `photo`); the rest are Thereabouts' own: `uid`, `source`, `category`/`category-key` (OSM-style), `overture-category`, `email`, `wikipedia`, `wikidata`, `brand`, `cuisine`, `opening-hours`, `names` (language → name), `alt-names`, `socials`, `extra`, `prominence`, `confidence`, `area` (m²), `parent` (uid of the venue it's in), `distance` (m), `inside`, `score`, `open` (`true`/`false`, absent when unknown). Fields with no value are left out. What a database holds depends on what its builder stored (`/v1/status` lists its features).
+
+## `/v1/containing`
+
+Venues whose outline holds the point, smallest first: `lat`, `lon`, `limit` (10), `outline` (0).
+
+## `/v1/venue/{uid}`
+
+One venue, with its outline: `/v1/venue/osm:way/313659704`. `outline=0` leaves it out. 404 when unknown.
+
+## `/v1/status`
+
+Server version and, for each database, its path, venue count, build time, builder, regions, stored features and attribution, plus files that couldn't be read.
+
+## `/health`
+
+`{"status": "ok", "databases": N}`, without a key, for container health checks.
+
+## Pelias-compatible endpoints
+
+`/pelias/v1/reverse` (`point.lat`, `point.lon`, `boundary.circle.radius` in km, `size`) and `/pelias/v1/search` (`text`, `focus.point.lat`, `focus.point.lon`, `boundary.circle.*`, `size`) answer the subset of the [Pelias API](https://github.com/pelias/documentation) that venue clients use, as GeoJSON features with `layer`, `source`, `source_id`, `name`, address fields, `category` (Pelias taxonomy) and `addendum.osm`. For a client with a Pelias venue provider, set its Pelias URL to `http://HOST:PORT/pelias/v1`.
+
+## Errors
+
+`400` bad parameters, `401` missing or wrong key, `404` unknown endpoint or venue; the body is `{"error": "..."}`.

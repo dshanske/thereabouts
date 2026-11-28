@@ -1,0 +1,168 @@
+import json
+import os
+import shutil
+import sqlite3
+import tempfile
+import threading
+import unittest
+import urllib.error
+import urllib.request
+from datetime import datetime
+from http.server import ThreadingHTTPServer
+
+from thereabouts import geometry, hours
+from thereabouts.server import Handler
+from thereabouts.venues import Library, fts_query, wikipedia_url
+
+from tests import fixture
+
+
+class Hours(unittest.TestCase):
+    def check(self, value, when, expected):
+        self.assertEqual(hours.is_open(value, datetime.fromisoformat(when)), expected, f"{value} at {when}")
+
+    def test_common_forms(self):
+        v = "Mo-Fr 08:00-12:00,13:00-18:00; Sa 10:00-14:00"
+        self.check(v, "2026-11-30T09:00", True)     # Monday
+        self.check(v, "2026-11-30T12:30", False)    # lunch break
+        self.check(v, "2026-11-28T13:59", True)     # Saturday
+        self.check(v, "2026-11-29T11:00", False)    # Sunday: not listed
+        self.check("24/7", "2026-11-29T03:00", True)
+        self.check("off", "2026-11-29T03:00", False)
+
+    def test_past_midnight_and_overrides(self):
+        self.check("Fr,Sa 18:00-02:00", "2026-11-29T01:30", True)   # Sunday 01:30, from Saturday
+        self.check("Fr,Sa 18:00-02:00", "2026-11-29T02:30", False)
+        self.check("Mo-Su 09:00-17:00; We off", "2026-12-02T10:00", False)
+        self.check("Mo-Su 09:00-17:00; PH off", "2026-12-02T10:00", True)
+
+    def test_unknown(self):
+        self.check("Jan-Mar Mo-Fr 09:00-17:00", "2026-12-02T10:00", None)
+        self.check("sunrise-sunset", "2026-12-02T10:00", None)
+        self.check("", "2026-12-02T10:00", None)
+
+
+class Geometry(unittest.TestCase):
+    def test_contains_and_distance(self):
+        polys = geometry.parse_wkb(fixture.polygon_wkb(fixture.square(10, 50, 0.01)))
+        self.assertTrue(geometry.contains(polys, 50.005, 10.005))
+        self.assertFalse(geometry.contains(polys, 50.02, 10.0))
+        self.assertAlmostEqual(geometry.distance_m(50, 10, 50.001, 10), 111.2, delta=0.5)
+
+    def test_helpers(self):
+        self.assertEqual(fts_query("pergam mus!"), '"pergam"* "mus"*')
+        self.assertEqual(wikipedia_url("de:Bode Museum"), "https://de.wikipedia.org/wiki/Bode_Museum")
+        self.assertIsNone(wikipedia_url("Bode Museum"))
+
+
+class Queries(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.mkdtemp()
+        cls.path = os.path.join(cls.tmp, "region", "venues.sqlite")
+        os.makedirs(os.path.dirname(cls.path))
+        fixture.build(cls.path)
+        cls.lib = Library([cls.tmp])
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp)
+
+    def test_nearby_prefers_the_venue_you_are_in(self):
+        items = self.lib.nearby(40.0001, -75.0001, radius=500)
+        self.assertEqual(items[0]["name"], "Park Café")
+        self.assertEqual(items[0]["street-address"], "12 River Road")
+        names = [c["name"] for c in items]
+        self.assertIn("Riverside Park", names)
+        self.assertTrue(next(c for c in items if c["name"] == "Riverside Park")["inside"])
+
+    def test_closed_venues_rank_lower(self):
+        at = datetime(2026, 11, 30, 10, 0)
+        items = self.lib.nearby(40.0, -74.9945, radius=1000, at=at)
+        museum = next(c for c in items if c["name"] == "Museum of Things")
+        self.assertFalse(museum["open"])
+        cafe = next(c for c in items if c["name"] == "Park Café")
+        self.assertTrue(cafe["open"])
+
+    def test_name_filter_kinds_and_sort(self):
+        self.assertEqual([c["name"] for c in self.lib.nearby(40.0, -75.0, radius=1000, q="cafe")], ["Park Café"])
+        self.assertEqual([c["name"] for c in self.lib.nearby(40.0, -75.0, radius=1000, q="the park")], ["Park Café"])
+        shops = self.lib.nearby(40.0, -75.0, radius=1000, kinds=["shop"])
+        self.assertEqual([c["name"] for c in shops], ["Corner Shop"])
+        by_distance = self.lib.nearby(40.0, -75.0, radius=1000, sort="distance")
+        self.assertEqual([c["distance"] for c in by_distance], sorted(c["distance"] for c in by_distance))
+
+    def test_containing_and_get(self):
+        self.assertEqual([c["name"] for c in self.lib.containing(40.0, -74.994)], ["Museum of Things"])
+        card = self.lib.get("osm:way/3", outline=True)
+        self.assertEqual(card["outline"]["type"], "Polygon")
+        self.assertEqual(card["url"], "https://en.wikipedia.org/wiki/Museum_of_Things")
+        self.assertIsNone(self.lib.get("osm:way/404"))
+
+    def test_replaced_file_is_reloaded(self):
+        before = len(self.lib.nearby(40.0, -75.0, radius=1000))
+        new = self.path + ".new"
+        shutil.copy(self.path, new)
+        db = sqlite3.connect(new)
+        db.execute("DELETE FROM venue WHERE uid = 'overture:abc'")
+        db.commit()
+        db.close()
+        os.replace(new, self.path)
+        self.assertEqual(len(self.lib.nearby(40.0, -75.0, radius=1000)), before - 1)
+        fixture.build(new)
+        os.replace(new, self.path)
+
+
+class Server(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.mkdtemp()
+        fixture.build(os.path.join(cls.tmp, "venues.sqlite"))
+        Handler.library = Library([cls.tmp])
+        Handler.keys = {"secret"}
+        cls.httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        cls.base = f"http://127.0.0.1:{cls.httpd.server_address[1]}"
+        threading.Thread(target=cls.httpd.serve_forever, daemon=True).start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.httpd.shutdown()
+        shutil.rmtree(cls.tmp)
+
+    def get(self, path):
+        try:
+            with urllib.request.urlopen(self.base + path) as r:
+                return r.status, json.load(r)
+        except urllib.error.HTTPError as e:
+            return e.code, json.load(e)
+
+    def test_health_needs_no_key(self):
+        self.assertEqual(self.get("/health")[0], 200)
+
+    def test_keys(self):
+        self.assertEqual(self.get("/v1/nearby?lat=40&lon=-75")[0], 401)
+        status, body = self.get("/v1/nearby?lat=40&lon=-75&radius=1000&key=secret&at=2026-11-30T10:00")
+        self.assertEqual(status, 200)
+        self.assertTrue(body["items"])
+        self.assertEqual(body["attribution"], "test data")
+
+    def test_bad_input(self):
+        self.assertEqual(self.get("/v1/nearby?lat=x&lon=-75&key=secret")[0], 400)
+        self.assertEqual(self.get("/v1/nearby?lat=40&lon=-75&at=tomorrow&key=secret")[0], 400)
+        self.assertEqual(self.get("/v1/nope?key=secret")[0], 404)
+
+    def test_pelias_compatible(self):
+        status, body = self.get("/pelias/v1/reverse?point.lat=40.0001&point.lon=-75.0001"
+                                "&boundary.circle.radius=0.5&size=3&api_key=secret")
+        self.assertEqual(status, 200)
+        f = body["features"][0]
+        self.assertEqual(f["properties"]["layer"], "venue")
+        self.assertIn("source_id", f["properties"])
+        status, body = self.get("/pelias/v1/search?text=corner&focus.point.lat=40&focus.point.lon=-75"
+                                "&boundary.circle.radius=1&api_key=secret")
+        self.assertEqual([x["properties"]["name"] for x in body["features"]], ["Corner Shop"])
+        self.assertEqual(body["features"][0]["properties"]["category"], ["retail"])
+
+
+if __name__ == "__main__":
+    unittest.main()
