@@ -14,6 +14,15 @@ It is a single Python program using only the standard library: about 45 MB of me
 
 Licensed under the Apache License 2.0. The data keeps its own licenses: OpenStreetMap is ODbL, Overture places are CDLA-Permissive-2.0. Show the `attribution` each answer carries.
 
+## Trying it
+
+Thereabouts is in beta. Two ways to try it:
+
+- **Run it yourself** (below), with databases you build with [Geogrist](https://github.com/dshanske/geogrist).
+- **Ask for a key to the test instance**, which serves the US Northeast and Florida plus a changing set of regions elsewhere (currently Berlin, Greater London, Ireland, Bulgaria, Israel and Southern California). Open an issue with the "Test key request" template. Don't post personal details there; the key is arranged privately. Test keys have rate limits. Requests to the test instance carry coordinates to its server, which doesn't log them.
+
+Feedback, especially places it missed or ranked badly, is welcome as issues.
+
 ## Running it
 
 ```sh

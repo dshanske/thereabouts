@@ -1,7 +1,11 @@
 # Changelog
 
-Thereabouts is in development; versions below 1.0 may change the API and the database
-schema (still version 1).
+Thereabouts is in beta: the API may change before 1.0.0. The database schema (version 1)
+is stable from 1.0.0-beta.1.
+
+## 1.0.0-beta.1 (2026-11-29)
+
+First public beta. The database schema, version 1, is now stable (docs/schema.md).
 
 ## 0.6.0
 

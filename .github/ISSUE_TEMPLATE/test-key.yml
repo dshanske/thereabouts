@@ -1,0 +1,26 @@
+name: Test key request
+description: Ask for an API key to the Thereabouts test instance
+title: "Test key request: "
+labels: ["test key"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for testing. Please don't post personal details or anything private here: once the request is
+        approved, the key is arranged privately. Test keys have rate limits and can be withdrawn.
+  - type: textarea
+    id: use
+    attributes:
+      label: What will you use it for?
+      description: For example a Simple Location site, another client, or trying the API by hand.
+    validations:
+      required: true
+  - type: input
+    id: regions
+    attributes:
+      label: Which areas will you query?
+      description: The test instance covers the US Northeast and Florida, plus a changing set of other regions.
+  - type: input
+    id: volume
+    attributes:
+      label: Roughly how many requests a day?

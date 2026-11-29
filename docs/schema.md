@@ -56,4 +56,4 @@ Recommended: `CREATE INDEX venue_parent ON venue (parent) WHERE parent IS NOT NU
 
 ## Compatibility
 
-Until a first release the schema may still change within version 1. After it, a new column, table or `meta` key keeps the version (servers ignore what they don't know), and removing or changing the meaning of anything above makes a new version, which a server refuses if it doesn't read it.
+Version 1 is stable from Thereabouts 1.0.0-beta.1 and Geogrist 1.0.0-beta.1. A new column, table, index or `meta` key keeps the version: servers ignore what they don't know. Removing anything above, or changing its meaning, makes a new version, which a server refuses if it doesn't read it.
