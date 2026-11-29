@@ -3,6 +3,10 @@
 Thereabouts is in beta: the API may change before 1.0.0. The database schema (version 1)
 is stable from 1.0.0-beta.1.
 
+## Unreleased
+
+- `THEREABOUTS_TRUST_PROXY` takes the proxy's addresses or networks: forwarded headers are believed only on connections from them, and the client address is the last `X-Forwarded-For` entry that isn't a listed proxy. Before, `1` believed every client's header and took its first entry, so a client could pick its address to get around per-address limits and sign-in throttling. `1` still trusts everyone, for a server only a proxy can reach.
+
 ## 1.0.0-beta.1 (2026-11-29)
 
 First public beta. The database schema, version 1, is now stable (docs/schema.md).

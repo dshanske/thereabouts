@@ -172,3 +172,42 @@ class WebPage(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Proxy(unittest.TestCase):
+    def handler(self, setting, peer, forwarded=None, proto=None):
+        from thereabouts.server import Handler as H
+        h = H.__new__(H)
+        h.trust_proxy = setting
+        h.client_address = (peer, 1234)
+        headers = {}
+        if forwarded is not None:
+            headers["X-Forwarded-For"] = forwarded
+        if proto is not None:
+            headers["X-Forwarded-Proto"] = proto
+        h.headers = headers
+        return h
+
+    def test_parse(self):
+        from thereabouts.server import parse_trusted
+        self.assertIsNone(parse_trusted(""))
+        self.assertEqual(parse_trusted("1"), "any")
+        self.assertEqual(len(parse_trusted("10.1.1.5, 192.168.0.0/24")), 2)
+        with self.assertRaises(SystemExit):
+            parse_trusted("not-an-address")
+
+    def test_only_the_proxy_is_believed(self):
+        from thereabouts.server import parse_trusted
+        proxy = parse_trusted("10.1.1.5")
+        # Through the proxy: the address it appended, not what the client claimed before it.
+        self.assertEqual(self.handler(proxy, "10.1.1.5", "6.6.6.6, 203.0.113.9").client_ip(), "203.0.113.9")
+        # Straight to the port, with a made-up header: the connection's own address.
+        self.assertEqual(self.handler(proxy, "10.1.1.77", "203.0.113.9").client_ip(), "10.1.1.77")
+        self.assertEqual(self.handler(None, "10.1.1.5", "203.0.113.9").client_ip(), "10.1.1.5")
+        self.assertEqual(self.handler(proxy, "::ffff:10.1.1.5", "203.0.113.9").client_ip(), "203.0.113.9")
+
+    def test_secure_cookie_only_via_proxy(self):
+        from thereabouts.server import parse_trusted
+        proxy = parse_trusted("10.1.1.5")
+        self.assertIn("Secure", self.handler(proxy, "10.1.1.5", proto="https").cookie("x", 60))
+        self.assertNotIn("Secure", self.handler(proxy, "10.1.1.77", proto="https").cookie("x", 60))

@@ -42,7 +42,7 @@ Without Docker: `python3 -m thereabouts` (Python 3.10 or later, with SQLite's R*
 | `THEREABOUTS_ADMIN_PASSWORD` | none | with a users file that has no users, create the admin user `admin` with this password |
 | `THEREABOUTS_KEYS` | none | comma-separated API keys without limits |
 | `THEREABOUTS_KEYS_FILE` | none | a file of such keys, one per line (`#` comments) |
-| `THEREABOUTS_TRUST_PROXY` | off | `1`: behind a reverse proxy, take the client address from `X-Forwarded-For` (for per-address limits and sign-in throttling) |
+| `THEREABOUTS_TRUST_PROXY` | none | the reverse proxy's addresses or networks, comma-separated (`192.0.2.10`, `10.0.0.0/24`): on connections from them, the client address comes from `X-Forwarded-For` (for per-address limits and sign-in throttling) and `X-Forwarded-Proto: https` marks the cookie `Secure`. `1` trusts every client, only for a server nothing but the proxy can reach |
 | `THEREABOUTS_RESCAN` | `60` | seconds between looking for added or removed databases |
 
 Without keys or a users file, anyone who can reach the server can query it: bind it to localhost or a private network. Request logs record the endpoint and status only, never coordinates.
@@ -61,7 +61,7 @@ docker exec thereabouts python -m thereabouts key add NAME --label example.com
 docker exec thereabouts python -m thereabouts user list     # also: user delete|password|limits, key list|delete
 ```
 
-Passwords are hashed with scrypt; sessions last 12 hours; a client address is refused after 10 wrong sign-ins in 15 minutes. The page loads nothing from elsewhere, its forms carry a per-session token, and its cookie is `HttpOnly` and `SameSite=Strict` (and `Secure` behind an HTTPS proxy that sends `X-Forwarded-Proto`). Serve it over HTTPS (a reverse proxy) if it's reachable beyond your network. Keys from `THEREABOUTS_KEYS` and `THEREABOUTS_KEYS_FILE` keep working alongside, without limits.
+Passwords are hashed with scrypt; sessions last 12 hours; a client address is refused after 10 wrong sign-ins in 15 minutes. The page loads nothing from elsewhere, its forms carry a per-session token, and its cookie is `HttpOnly` and `SameSite=Strict` (and `Secure` behind an HTTPS proxy listed in `THEREABOUTS_TRUST_PROXY` that sends `X-Forwarded-Proto`). Forwarded headers are believed only from those proxies, and the client address is the last one in `X-Forwarded-For` that isn't a listed proxy, so a client can't choose its own by sending the header. Serve it over HTTPS (a reverse proxy) if it's reachable beyond your network. Keys from `THEREABOUTS_KEYS` and `THEREABOUTS_KEYS_FILE` keep working alongside, without limits.
 
 See `examples/docker-compose.yml` for serving two Geogrist servers' databases from one container.
 

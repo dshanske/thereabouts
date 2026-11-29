@@ -14,11 +14,15 @@ Settings (environment):
   THEREABOUTS_KEYS_FILE   a file with one such key per line (# comments). Without keys or a
                           users file the server answers anyone: bind it to localhost or a
                           private network.
-  THEREABOUTS_TRUST_PROXY 1: take the client address from X-Forwarded-For (behind a reverse
-                          proxy), for per-address limits and sign-in throttling.
+  THEREABOUTS_TRUST_PROXY the reverse proxy's addresses or networks, comma-separated: on
+                          connections from them, the client address comes from
+                          X-Forwarded-For (for per-address limits and sign-in throttling) and
+                          X-Forwarded-Proto marks the cookie Secure. "1" trusts any client,
+                          only for a server nothing but the proxy can reach.
   THEREABOUTS_RESCAN      seconds between looking for new or removed databases (60)
 """
 
+import ipaddress
 import json
 import os
 import sys
@@ -47,7 +51,7 @@ class Handler(BaseHTTPRequestHandler):
     library = None
     keys = set()
     accounts = None
-    trust_proxy = False
+    trust_proxy = None    # None, "any", or a list of ip_network (see parse_trusted)
 
     def log_message(self, fmt, *args):  # no coordinates in logs
         sys.stderr.write("%s %s\n" % (self.log_date_time_string(), fmt % args if "%s" in fmt else fmt))
@@ -94,7 +98,7 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def cookie(self, sid, max_age):
-        secure = "; Secure" if self.headers.get("X-Forwarded-Proto", "") == "https" else ""
+        secure = "; Secure" if self.from_proxy() and self.headers.get("X-Forwarded-Proto", "") == "https" else ""
         return f"thereabouts_session={sid}; Path=/; HttpOnly; SameSite=Strict; Max-Age={max_age}{secure}"
 
     def current_session(self):
@@ -177,11 +181,19 @@ class Handler(BaseHTTPRequestHandler):
     def error(self, status, message):
         self.send_json(status, {"error": message})
 
+    def from_proxy(self):
+        """Whether this connection comes from a trusted reverse proxy."""
+        return trusted(self.trust_proxy, self.client_address[0])
+
     def client_ip(self):
-        if self.trust_proxy:
-            forwarded = self.headers.get("X-Forwarded-For", "")
-            if forwarded:
-                return forwarded.split(",")[0].strip()
+        """The client's address: from a trusted proxy, the rightmost X-Forwarded-For address
+        that isn't itself a trusted proxy (proxies append the address they saw, so earlier
+        entries are whatever the client sent); otherwise the connection's own."""
+        if self.from_proxy():
+            hops = [h.strip() for h in self.headers.get("X-Forwarded-For", "").split(",") if h.strip()]
+            for hop in reversed(hops):
+                if not trusted(self.trust_proxy, hop):
+                    return hop
         return self.client_address[0]
 
     def check_key(self, qs):
@@ -261,6 +273,34 @@ class Handler(BaseHTTPRequestHandler):
         return self.send_json(200, pelias.collection(cards, self.library.attribution()))
 
 
+def parse_trusted(value):
+    """THEREABOUTS_TRUST_PROXY: proxy addresses or networks, comma-separated ("192.0.2.10",
+    "10.0.0.0/24"); "1" trusts any client, for a server only a proxy can reach; empty: none."""
+    value = (value or "").strip()
+    if not value or value.lower() in ("0", "false", "no"):
+        return None
+    if value.lower() in ("1", "true", "yes", "any"):
+        return "any"
+    try:
+        return [ipaddress.ip_network(v.strip(), strict=False) for v in value.split(",") if v.strip()]
+    except ValueError as e:
+        raise SystemExit(f"THEREABOUTS_TRUST_PROXY: {e}")
+
+
+def trusted(setting, address):
+    if setting is None:
+        return False
+    if setting == "any":
+        return True
+    try:
+        ip = ipaddress.ip_address(address.split("%")[0])
+    except ValueError:
+        return False
+    if ip.version == 6 and ip.ipv4_mapped:
+        ip = ip.ipv4_mapped
+    return any(ip in net for net in setting)
+
+
 def lang(qs):
     """The language asked for: lang= (Pelias and Thereabouts), or none."""
     v = arg(qs, "lang").lower()
@@ -297,7 +337,7 @@ def main():
     library = Library(paths)
     Handler.library = library
     Handler.keys = load_keys()
-    Handler.trust_proxy = os.environ.get("THEREABOUTS_TRUST_PROXY", "") in ("1", "true", "yes")
+    Handler.trust_proxy = parse_trusted(os.environ.get("THEREABOUTS_TRUST_PROXY", ""))
     users = os.environ.get("THEREABOUTS_USERS")
     if users:
         Handler.accounts = Accounts(users)
