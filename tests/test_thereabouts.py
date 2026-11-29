@@ -76,6 +76,12 @@ class Queries(unittest.TestCase):
         self.assertIn("Riverside Park", names)
         self.assertTrue(next(c for c in items if c["name"] == "Riverside Park")["inside"])
 
+    def test_smaller_container_ranks_first(self):
+        from thereabouts.venues import Library as L
+        big = {"area": 50_000_000, "prominence": 0.5, "opening_hours": None}
+        small = {"area": 600_000, "prominence": 0.5, "opening_hours": None}
+        self.assertGreater(L._score(small, 0, True, 250, None)["score"], L._score(big, 0, True, 250, None)["score"])
+
     def test_closed_venues_rank_lower(self):
         at = datetime(2026, 11, 30, 10, 0)
         items = self.lib.nearby(40.0, -74.9945, radius=1000, at=at)
