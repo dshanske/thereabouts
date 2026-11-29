@@ -157,9 +157,10 @@ class Library:
     @staticmethod
     def _score(row, d, inside, radius, at):
         """Higher is better: closeness, prominence, being inside, and open at the given local
-        time. A venue you're inside counts as a quarter of its width away: a small building is
-        as good as at hand, while a large park ranks behind the café you're standing at in it."""
-        effective = math.sqrt(row["area"] or 0) / 4 if inside else d
+        time. A venue you're inside counts as a quarter of its width away, but never more than
+        half the radius: a small building is as good as at hand, a large park ranks behind the
+        café you're standing at in it, and an airport still ranks with the shops in its terminal."""
+        effective = min(math.sqrt(row["area"] or 0) / 4, radius / 2) if inside else d
         closeness = max(0.0, 1 - effective / radius)
         prominence = row["prominence"] if row["prominence"] is not None else 0.3
         score = 0.6 * closeness + 0.4 * prominence + (0.1 if inside else 0.0)
