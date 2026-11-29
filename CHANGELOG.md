@@ -1,0 +1,40 @@
+# Changelog
+
+Thereabouts is in development; versions below 1.0 may change the API and the database
+schema (still version 1).
+
+## 0.6.0
+
+- Users, API keys and rate limits (`THEREABOUTS_USERS`), with a web page at `/` to sign in, create and delete keys, and (for admins) manage users and their limits. Over a limit the API answers 429 with `Retry-After`. Command line: `python -m thereabouts user ...` and `key ...`. Keys from `THEREABOUTS_KEYS` keep working, without limits.
+- `THEREABOUTS_TRUST_PROXY` for the client address behind a reverse proxy.
+- A GitHub Actions workflow: tests on Python 3.10 to 3.13, and the Docker image.
+
+## 0.5.1
+
+- Of two large venues you're inside, the smaller ranks first (a theme park above the resort around it).
+- `/v1/status` picks up a replaced database before any query does.
+
+## 0.5.0
+
+- `/v1/venue/{uid}/children`, and `ancestors` on `/v1/venue/{uid}`.
+
+## 0.4.0
+
+- `lang=` on every endpoint: names in the requested language, with the local name in `local-name`.
+
+## 0.3.0
+
+- Duplicate venues are folded into the better-ranked one, with their IDs in `aliases`.
+- `/v1/venue/{uid}` finds a venue by an alias.
+
+## 0.2.0
+
+- Closed venues (`status`), hidden unless `closed=1`. `/v1/venue/{uid}` always shows them.
+
+## 0.1.1
+
+- A large venue you're inside stays in the nearby list (its distance is capped at half the radius).
+
+## 0.1.0
+
+- `/v1/nearby`, `/v1/containing`, `/v1/venue/{uid}`, `/v1/status`, `/health` and a Pelias-compatible subset, from SQLite databases built by Geogrist.
