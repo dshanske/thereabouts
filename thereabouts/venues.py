@@ -7,6 +7,7 @@ import os
 import re
 import sqlite3
 import threading
+import unicodedata
 
 from . import geometry, hours
 
@@ -26,7 +27,7 @@ class Database:
         self._local = threading.local()
         self.meta = {}
         self.inode = None
-        self.has_status = False
+        self.has_status = self.has_alias = False
         self._load_meta()
 
     def _load_meta(self):
@@ -35,6 +36,7 @@ class Database:
             meta = dict(db.execute("SELECT key, value FROM meta"))
             # Files built before closed venues existed have no status column.
             has_status = "status" in {r[1] for r in db.execute("PRAGMA table_info(venue)")}
+            has_alias = db.execute("SELECT 1 FROM sqlite_master WHERE name = 'venue_alias'").fetchone() is not None
         version = int(meta.get("schema_version", 0))
         if version not in SCHEMA_VERSIONS:
             raise ValueError(f"{self.path}: schema version {version}, this server reads {sorted(SCHEMA_VERSIONS)}")
@@ -44,7 +46,7 @@ class Database:
                     meta[k] = json.loads(meta[k])
                 except ValueError:
                     pass
-        self.meta, self.inode, self.has_status = meta, st.st_ino, has_status
+        self.meta, self.inode, self.has_status, self.has_alias = meta, st.st_ino, has_status, has_alias
 
     def conn(self):
         try:
@@ -59,6 +61,48 @@ class Database:
             c.row_factory = sqlite3.Row
             self._local.conn, self._local.inode = c, self.inode
         return c
+
+
+FOLD_M = 150
+
+
+def _fold_key(name):
+    s = unicodedata.normalize("NFKD", (name or "").lower())
+    return " ".join("".join(ch if ch.isalnum() else " " for ch in s if not unicodedata.combining(ch)).split())
+
+
+def _inside(outer, row):
+    if outer["outline"] is None:
+        return False
+    try:
+        return geometry.contains(geometry.parse_wkb(outer["outline"]), row["lat"], row["lon"])
+    except ValueError:
+        return False
+
+
+def _fold(items):
+    """Drop a venue that repeats a better-ranked one: the same name, status and kind (any
+    kind for an Overture-only place, whose categories map loosely), within
+    FOLD_M metres or one inside the other's outline (an OSM venue and an Overture copy the merge missed). Its
+    uid goes into the kept venue's aliases."""
+    kept, by_name = [], {}
+    for c in items:
+        row = c["_row"]
+        status = row["status"] if "status" in row.keys() else None
+        same = by_name.setdefault((_fold_key(row["name"]), status), [])
+        for k in same:
+            krow = k["_row"]
+            if krow["category_key"] != row["category_key"] and "overture" not in (krow["source"], row["source"]):
+                continue  # the station under a square of the same name is its own place
+            if (geometry.distance_m(row["lat"], row["lon"], krow["lat"], krow["lon"]) <= FOLD_M
+                    or row["parent"] == krow["uid"] or krow["parent"] == row["uid"]
+                    or _inside(krow, row) or _inside(row, krow)):
+                k.setdefault("aliases", []).append(row["uid"])
+                break
+        else:
+            same.append(c)
+            kept.append(c)
+    return kept
 
 
 def _open_only(db, closed):
@@ -132,6 +176,7 @@ class Library:
         items = [self._score(row, d, inside, radius, at) for row, d, inside in found]
         key = (lambda c: (c["distance"], -c["score"])) if sort == "distance" else (lambda c: -c["score"])
         items.sort(key=key)
+        items = _fold(items)
         return [self.card(c.pop("_row"), c, outline) for c in items[:limit]]
 
     def containing(self, lat, lon, limit=10, outline=False, closed=False):
@@ -149,10 +194,21 @@ class Library:
         return [self.card(r, {"distance": 0, "inside": True}, outline) for r in hits[:limit]]
 
     def get(self, uid, outline=False):
+        """One venue by its uid, or by an alias (the Overture id of a place merged into an
+        OSM venue); the card then has the venue's own uid."""
         for db in self.dbs.values():
-            row = db.conn().execute("SELECT * FROM venue WHERE uid = ?", (uid,)).fetchone()
+            conn = db.conn()
+            row = conn.execute("SELECT * FROM venue WHERE uid = ?", (uid,)).fetchone()
+            if row is None and db.has_alias:
+                row = conn.execute("SELECT v.* FROM venue_alias a JOIN venue v ON v.id = a.id WHERE a.uid = ?",
+                                   (uid,)).fetchone()
             if row:
-                return self.card(row, {}, outline)
+                extra = {}
+                if db.has_alias:
+                    aliases = [r[0] for r in conn.execute("SELECT uid FROM venue_alias WHERE id = ?", (row["id"],))]
+                    if aliases:
+                        extra["aliases"] = aliases
+                return self.card(row, extra, outline)
         return None
 
     # --- Ranking and cards ---------------------------------------------------------------------
@@ -210,7 +266,7 @@ class Library:
         }
         if "status" in row.keys() and row["status"]:
             card["status"] = row["status"]
-        for k in ("distance", "inside", "score", "open"):
+        for k in ("distance", "inside", "score", "open", "aliases"):
             if k in extra:
                 card[k] = extra[k]
         if outline and row["outline"] is not None:

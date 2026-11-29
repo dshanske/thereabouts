@@ -13,6 +13,7 @@ CREATE TABLE venue (
     url TEXT, phone TEXT, email TEXT, photo TEXT, wikipedia TEXT, wikidata TEXT, brand TEXT,
     cuisine TEXT, opening_hours TEXT, names TEXT, alt_names TEXT, socials TEXT, extra TEXT,
     confidence REAL, prominence REAL, area REAL, parent TEXT, outline BLOB{status});
+CREATE TABLE venue_alias (uid TEXT PRIMARY KEY, id INTEGER NOT NULL) WITHOUT ROWID;
 CREATE VIRTUAL TABLE venue_rtree USING rtree(id, min_lon, max_lon, min_lat, max_lat);
 CREATE VIRTUAL TABLE venue_fts USING fts5(name, alt_names, content='venue', content_rowid='id',
                                           tokenize='unicode61 remove_diacritics 2');
@@ -32,7 +33,8 @@ def square(lon, lat, half):
 
 
 # A park with a café inside it, a museum next door closed by its hours, a shop further away,
-# and a diner in the park that has closed for good (left out with status=False).
+# an Overture copy of the shop the merge missed, and a diner in the park that has closed
+# for good (left out with status=False).
 VENUES = [
     dict(uid="osm:way/1", source="osm", name="Riverside Park", category_key="leisure", category="park",
          lat=40.0, lon=-75.0, prominence=0.6, area=1_000_000, outline=square(-75.0, 40.0, 0.005)),
@@ -45,6 +47,8 @@ VENUES = [
          area=5000, outline=square(-74.994, 40.0, 0.0003)),
     dict(uid="overture:abc", source="overture", name="Corner Shop", category_key="shop", category="convenience",
          lat=40.002, lon=-75.0, confidence=0.9, prominence=0.29, country_code="US"),
+    dict(uid="overture:dup", source="overture", name="Corner shop", category_key="shop", category="convenience",
+         lat=40.0025, lon=-75.0, prominence=0.2, country_code="US"),
     dict(uid="osm:node/5", source="osm", name="Old Diner", category_key="amenity", category="restaurant",
          lat=40.0002, lon=-75.0002, parent="osm:way/1", prominence=0.3, status="closed",
          outline=square(-75.0002, 40.0002, 0.00005)),
@@ -72,6 +76,7 @@ def build(path, status=True):
         else:
             box = (v["lon"], v["lon"], v["lat"], v["lat"])
         db.execute("INSERT INTO venue_rtree VALUES (?, ?, ?, ?, ?)", (i, *box))
+    db.execute("INSERT INTO venue_alias VALUES ('overture:cafe', 2)")
     db.execute("INSERT INTO venue_fts (rowid, name, alt_names) SELECT id, name, coalesce(alt_names, '') FROM venue")
     db.executemany("INSERT INTO meta VALUES (?, ?)", [("schema_version", "1"), ("count", str(len(venues))),
                                                       ("attribution", "test data")])

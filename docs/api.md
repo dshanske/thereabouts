@@ -18,6 +18,8 @@ Venues near a point, best first.
 | `outline` | `0` | `1` adds each venue's outline as GeoJSON |
 | `closed` | `0` | `1` includes venues that have closed (`status` `closed` or `temporarily_closed`), when the database holds them; they rank like open venues |
 
+Venues that repeat a better-ranked one are folded into it, with their uid in its `aliases`: the same name, status and kind (any kind for an Overture-only place), within 150 m or one inside the other's outline. These are mostly an OSM venue and an Overture copy the database's merge missed.
+
 Ranking combines closeness, prominence (Wikidata, website, size, Overture confidence), whether the point is inside the venue's outline (a venue you're inside counts as a quarter of its width away, but at most half the radius, so a café in a park ranks above the park and an airport stays in the list at its gates), and, with `at`, whether it was open. A closed venue keeps 40% of its score, or 80% when you're inside it, since the hours may be out of date.
 
 ```json
@@ -30,7 +32,7 @@ Ranking combines closeness, prominence (Wikidata, website, size, Overture confid
  "attribution": "© OpenStreetMap contributors (ODbL); Overture Maps Foundation (CDLA-Permissive-2.0)"}
 ```
 
-Field names follow [h-card](https://microformats.org/wiki/h-card) where one exists (`street-address`, `locality`, `postal-code`, `tel`, `url`, `photo`); the rest are Thereabouts' own: `uid`, `source`, `category`/`category-key` (OSM-style), `overture-category`, `email`, `wikipedia`, `wikidata`, `brand`, `cuisine`, `opening-hours`, `names` (language → name), `alt-names`, `socials`, `extra`, `prominence`, `confidence`, `area` (m²), `parent` (uid of the venue it's in), `distance` (m), `inside`, `score`, `open` (`true`/`false` by the opening hours at `at`, absent when unknown), `status` (`closed` or `temporarily_closed` for a venue that has closed; absent for an open one). Fields with no value are left out. What a database holds depends on what its builder stored (`/v1/status` lists its features).
+Field names follow [h-card](https://microformats.org/wiki/h-card) where one exists (`street-address`, `locality`, `postal-code`, `tel`, `url`, `photo`); the rest are Thereabouts' own: `uid`, `source`, `category`/`category-key` (OSM-style), `overture-category`, `email`, `wikipedia`, `wikidata`, `brand`, `cuisine`, `opening-hours`, `names` (language → name), `alt-names`, `socials`, `extra`, `prominence`, `confidence`, `area` (m²), `parent` (uid of the venue it's in), `distance` (m), `inside`, `score`, `aliases` (other uids of the same venue), `open` (`true`/`false` by the opening hours at `at`, absent when unknown), `status` (`closed` or `temporarily_closed` for a venue that has closed; absent for an open one). Fields with no value are left out. What a database holds depends on what its builder stored (`/v1/status` lists its features).
 
 ## `/v1/containing`
 
@@ -38,7 +40,7 @@ Venues whose outline holds the point, smallest first: `lat`, `lon`, `limit` (10)
 
 ## `/v1/venue/{uid}`
 
-One venue, with its outline: `/v1/venue/osm:way/313659704`. `outline=0` leaves it out. A closed venue is returned with its `status`, whatever `closed` says, so a client can check whether a venue it saved has closed. 404 when unknown: not in any database, which after a rebuild may mean it is gone from the sources.
+One venue, with its outline: `/v1/venue/osm:way/313659704`. An alias (such as the Overture id of a place merged into an OSM venue) finds the venue too, and the card then has the venue's own `uid` and its `aliases`, so a client can update the uid it saved. `outline=0` leaves it out. A closed venue is returned with its `status`, whatever `closed` says, so a client can check whether a venue it saved has closed. 404 when unknown: not in any database, which after a rebuild may mean it is gone from the sources.
 
 ## `/v1/status`
 

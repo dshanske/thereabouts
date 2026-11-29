@@ -38,6 +38,10 @@ One row per venue. Only `uid`, `source`, `name`, `lat` and `lon` are required; l
 | `outline` | BLOB | WKB Polygon or MultiPolygon, longitude/latitude (EPSG:4326) |
 | `status` | TEXT | NULL for an open venue; `closed` (for good) or `temporarily_closed`. Servers leave closed venues out unless asked. |
 
+### `venue_alias`
+
+`CREATE TABLE venue_alias (uid TEXT PRIMARY KEY, id INTEGER NOT NULL) WITHOUT ROWID`, optional: other identifiers of a venue, such as the Overture id of a place merged into an OSM venue. `/v1/venue/{uid}` finds a venue by an alias too.
+
 ### `venue_rtree`
 
 `CREATE VIRTUAL TABLE venue_rtree USING rtree(id, min_lon, max_lon, min_lat, max_lat)`: one row per venue, `id` = `venue.id`, the bounding box of its outline, or its point.

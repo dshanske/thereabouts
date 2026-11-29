@@ -110,6 +110,16 @@ class Queries(unittest.TestCase):
                          ["Old Diner", "Riverside Park"])
         self.assertEqual(self.lib.get("osm:node/5")["status"], "closed")
 
+    def test_duplicates_fold_and_aliases(self):
+        items = self.lib.nearby(40.002, -75.0, radius=1000)
+        shops = [c for c in items if c["name"].lower() == "corner shop"]
+        self.assertEqual(len(shops), 1)
+        self.assertEqual(shops[0]["uid"], "overture:abc")
+        self.assertEqual(shops[0]["aliases"], ["overture:dup"])
+        card = self.lib.get("overture:cafe")
+        self.assertEqual(card["uid"], "osm:node/2")
+        self.assertEqual(card["aliases"], ["overture:cafe"])
+
     def test_file_without_status_column(self):
         tmp = tempfile.mkdtemp()
         try:
@@ -127,7 +137,7 @@ class Queries(unittest.TestCase):
         new = self.path + ".new"
         shutil.copy(self.path, new)
         db = sqlite3.connect(new)
-        db.execute("DELETE FROM venue WHERE uid = 'overture:abc'")
+        db.execute("DELETE FROM venue WHERE uid = 'osm:way/3'")
         db.commit()
         db.close()
         os.replace(new, self.path)
