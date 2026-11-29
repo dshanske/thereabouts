@@ -1,6 +1,6 @@
 # Thereabouts API, version 1
 
-All endpoints are `GET` and answer JSON. When the server has API keys, every endpoint except `/health` needs one: `key=` (or `api_key=`) in the query, or `Authorization: Bearer KEY`. Coordinates are WGS 84 decimal degrees.
+All endpoints are `GET` and answer JSON. When the server has API keys (a users file or a keys list), every endpoint except `/health` needs one: `key=` (or `api_key=`) in the query, or `Authorization: Bearer KEY`. A missing or wrong key answers `401`; a key over its user's rate limit answers `429` with a `Retry-After` header (seconds). Coordinates are WGS 84 decimal degrees.
 
 ## `/v1/nearby`
 

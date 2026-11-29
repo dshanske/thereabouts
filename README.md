@@ -29,11 +29,30 @@ Without Docker: `python3 -m thereabouts` (Python 3.10 or later, with SQLite's R*
 |---|---|---|
 | `THEREABOUTS_DATA` | `/data` | colon-separated database files, or folders searched for `*.sqlite` |
 | `THEREABOUTS_LISTEN` | `0.0.0.0:8080` | address and port |
-| `THEREABOUTS_KEYS` | none | comma-separated API keys |
-| `THEREABOUTS_KEYS_FILE` | none | a file of keys, one per line (`#` comments) |
+| `THEREABOUTS_USERS` | none | a users file: users, their API keys and rate limits, managed on the web page (below) |
+| `THEREABOUTS_ADMIN_PASSWORD` | none | with a users file that has no users, create the admin user `admin` with this password |
+| `THEREABOUTS_KEYS` | none | comma-separated API keys without limits |
+| `THEREABOUTS_KEYS_FILE` | none | a file of such keys, one per line (`#` comments) |
+| `THEREABOUTS_TRUST_PROXY` | off | `1`: behind a reverse proxy, take the client address from `X-Forwarded-For` (for per-address limits and sign-in throttling) |
 | `THEREABOUTS_RESCAN` | `60` | seconds between looking for added or removed databases |
 
-Without keys, anyone who can reach the server can query it: bind it to localhost or a private network. Request logs record the endpoint and status only, never coordinates.
+Without keys or a users file, anyone who can reach the server can query it: bind it to localhost or a private network. Request logs record the endpoint and status only, never coordinates.
+
+### Users, API keys and rate limits
+
+With `THEREABOUTS_USERS` set, the server keeps users in that file (JSON; the server writes it, so its folder must be writable by the container's user, `nobody`, uid 65534). It follows traccar-geocoder's model and its web page:
+
+- **Users** sign in at `http://HOST:PORT/` and create and delete their own **API keys**, with an optional label (the site using it). They see how many requests they made today.
+- **Admins** also add and delete users and set each one's **rate limits**: requests per second and per day (0: none), counted per user, or per user and client address ("By IP"). Over a limit the API answers `429` with `Retry-After`. Counts are kept in memory and start again when the server restarts.
+- Create the first admin from the command line, or with `THEREABOUTS_ADMIN_PASSWORD` when the file is empty:
+
+```sh
+docker exec -it thereabouts python -m thereabouts user add NAME --admin     # asks for the password
+docker exec thereabouts python -m thereabouts key add NAME --label example.com
+docker exec thereabouts python -m thereabouts user list     # also: user delete|password|limits, key list|delete
+```
+
+Passwords are hashed with scrypt; sessions last 12 hours; a client address is refused after 10 wrong sign-ins in 15 minutes. The page loads nothing from elsewhere, its forms carry a per-session token, and its cookie is `HttpOnly` and `SameSite=Strict` (and `Secure` behind an HTTPS proxy that sends `X-Forwarded-Proto`). Serve it over HTTPS (a reverse proxy) if it's reachable beyond your network. Keys from `THEREABOUTS_KEYS` and `THEREABOUTS_KEYS_FILE` keep working alongside, without limits.
 
 See `examples/docker-compose.yml` for serving two Geogrist servers' databases from one container.
 
@@ -62,7 +81,7 @@ With Geogrist, set `venues = true` on a server in its `pipeline.toml`; each part
 - **Limits.** It needs little: about 25–50 MB of memory serving two databases with 3.6 million venues. A cap such as `mem_limit: 256m` is safe if you want one. Give it no CPU limit, since queries are short. The memory that matters is the operating system's file cache for the databases (see below), which a container limit doesn't count.
 - **Health.** The image has a healthcheck on `/health`, which needs no key, so `docker ps` shows whether it is up and how many databases it serves.
 - **Exposure.** Bind it to localhost or a private network, or put it behind a reverse proxy with HTTPS. Keys travel in the query string or a header, and requests carry coordinates.
-- **Backups.** Only the keys file (`THEREABOUTS_KEYS_FILE`) is worth backing up. The databases are rebuilt by their builder.
+- **Backups.** Only the users file (`THEREABOUTS_USERS`) and the keys file (`THEREABOUTS_KEYS_FILE`) are worth backing up. The databases are rebuilt by their builder.
 
 ## Storage and memory
 

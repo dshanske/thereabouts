@@ -3,6 +3,9 @@
 #   docker build -t thereabouts .
 #   docker run -d -p 127.0.0.1:3040:8080 -v /path/to/venues:/data:ro -e THEREABOUTS_KEYS=... thereabouts
 #
+# With users and rate limits: mount a folder writable by uid 65534 (nobody) and set
+# THEREABOUTS_USERS=/config/users.json; the web page is at http://HOST:3040/.
+#
 # Only the Python standard library: no packages to install.
 FROM python:3.13-slim
 
