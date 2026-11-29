@@ -110,10 +110,10 @@ class Queries(unittest.TestCase):
                          ["Old Diner", "Riverside Park"])
         self.assertEqual(self.lib.get("osm:node/5")["status"], "closed")
 
-    def test_version_1_file(self):
+    def test_file_without_status_column(self):
         tmp = tempfile.mkdtemp()
         try:
-            fixture.build(os.path.join(tmp, "old.sqlite"), version=1)
+            fixture.build(os.path.join(tmp, "old.sqlite"), status=False)
             lib = Library([tmp])
             self.assertEqual(lib.status()["databases"][0]["schema_version"], "1")
             names = [c["name"] for c in lib.nearby(40.0002, -75.0002, radius=200, closed=True)]

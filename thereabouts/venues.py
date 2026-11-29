@@ -1,4 +1,4 @@
-"""Venue databases (schema versions 1 and 2, docs/schema.md): finding, reloading and querying them."""
+"""Venue databases (schema version 1, docs/schema.md): finding, reloading and querying them."""
 
 import glob
 import json
@@ -10,7 +10,7 @@ import threading
 
 from . import geometry, hours
 
-SCHEMA_VERSIONS = {1, 2}
+SCHEMA_VERSIONS = {1}
 MAX_RADIUS = 5000
 MAX_LIMIT = 50
 # Countries writing the house number after the street.
@@ -33,7 +33,7 @@ class Database:
         st = os.stat(self.path)
         with sqlite3.connect(f"file:{self.path}?mode=ro", uri=True) as db:
             meta = dict(db.execute("SELECT key, value FROM meta"))
-            # Version 2 files can hold closed venues, in the status column.
+            # Files built before closed venues existed have no status column.
             has_status = "status" in {r[1] for r in db.execute("PRAGMA table_info(venue)")}
         version = int(meta.get("schema_version", 0))
         if version not in SCHEMA_VERSIONS:

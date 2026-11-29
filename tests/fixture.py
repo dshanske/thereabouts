@@ -1,4 +1,4 @@
-"""A tiny venue database (schema version 2, or 1 without closed venues), for tests."""
+"""A tiny venue database in schema version 1, for tests."""
 
 import json
 import sqlite3
@@ -32,7 +32,7 @@ def square(lon, lat, half):
 
 
 # A park with a café inside it, a museum next door closed by its hours, a shop further away,
-# and a diner in the park that has closed for good (version 2 only).
+# and a diner in the park that has closed for good (left out with status=False).
 VENUES = [
     dict(uid="osm:way/1", source="osm", name="Riverside Park", category_key="leisure", category="park",
          lat=40.0, lon=-75.0, prominence=0.6, area=1_000_000, outline=square(-75.0, 40.0, 0.005)),
@@ -51,10 +51,10 @@ VENUES = [
 ]
 
 
-def build(path, version=2):
+def build(path, status=True):
     db = sqlite3.connect(path)
-    db.executescript(DDL.format(status=", status TEXT" if version >= 2 else ""))
-    venues = [v for v in VENUES if version >= 2 or "status" not in v]
+    db.executescript(DDL.format(status=", status TEXT" if status else ""))
+    venues = [v for v in VENUES if status or "status" not in v]
     for i, v in enumerate(venues, 1):
         row = dict(v)
         ring = row.pop("outline", None)
@@ -73,7 +73,7 @@ def build(path, version=2):
             box = (v["lon"], v["lon"], v["lat"], v["lat"])
         db.execute("INSERT INTO venue_rtree VALUES (?, ?, ?, ?, ?)", (i, *box))
     db.execute("INSERT INTO venue_fts (rowid, name, alt_names) SELECT id, name, coalesce(alt_names, '') FROM venue")
-    db.executemany("INSERT INTO meta VALUES (?, ?)", [("schema_version", str(version)), ("count", str(len(venues))),
+    db.executemany("INSERT INTO meta VALUES (?, ?)", [("schema_version", "1"), ("count", str(len(venues))),
                                                       ("attribution", "test data")])
     db.commit()
     db.close()
