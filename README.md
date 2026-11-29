@@ -4,6 +4,7 @@ A small, self-hosted venue server: "what places are near here?" for check-ins an
 
 - **Nearby venues**, ranked by closeness, prominence, whether you're inside the venue's outline, and, given a local time, whether it was open then. Name search by word prefixes.
 - **Containing venues**: the café, the mall it's in and the park around it, smallest first.
+- **Names in the client's language** (`lang=en`) where the database has them, with the local name alongside.
 - **Closed venues**, when the database holds them, only when asked for (`closed=1`), for posts about the past.
 - **Full details** of a venue: address, website, phone, Wikidata, opening hours, names in other languages, its outline and the venue it's part of.
 - **A Pelias-compatible subset**, so clients with a Pelias venue provider (such as Simple Location) can use it unchanged.

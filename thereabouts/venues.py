@@ -151,7 +151,7 @@ class Library:
     # --- Queries --------------------------------------------------------------------------
 
     def nearby(self, lat, lon, radius=250, limit=10, q="", at=None, kinds=None, sort="rank", outline=False,
-               closed=False):
+               closed=False, lang=None):
         """Venues near the point, best first. Closed venues (status set) only with closed=True."""
         radius = max(10, min(float(radius), MAX_RADIUS))
         limit = max(1, min(int(limit), MAX_LIMIT))
@@ -177,9 +177,9 @@ class Library:
         key = (lambda c: (c["distance"], -c["score"])) if sort == "distance" else (lambda c: -c["score"])
         items.sort(key=key)
         items = _fold(items)
-        return [self.card(c.pop("_row"), c, outline) for c in items[:limit]]
+        return [self.card(c.pop("_row"), c, outline, lang) for c in items[:limit]]
 
-    def containing(self, lat, lon, limit=10, outline=False, closed=False):
+    def containing(self, lat, lon, limit=10, outline=False, closed=False, lang=None):
         """Venues whose outline holds the point, smallest first. Closed ones only with closed=True."""
         limit = max(1, min(int(limit), MAX_LIMIT))
         sql = ("SELECT v.* FROM venue v JOIN venue_rtree t ON t.id = v.id WHERE v.outline IS NOT NULL "
@@ -191,9 +191,9 @@ class Library:
                 if geometry.contains(geometry.parse_wkb(row["outline"]), lat, lon):
                     hits.append(row)
         hits.sort(key=lambda r: r["area"] or 0)
-        return [self.card(r, {"distance": 0, "inside": True}, outline) for r in hits[:limit]]
+        return [self.card(r, {"distance": 0, "inside": True}, outline, lang) for r in hits[:limit]]
 
-    def get(self, uid, outline=False):
+    def get(self, uid, outline=False, lang=None):
         """One venue by its uid, or by an alias (the Overture id of a place merged into an
         OSM venue); the card then has the venue's own uid."""
         for db in self.dbs.values():
@@ -208,7 +208,7 @@ class Library:
                     aliases = [r[0] for r in conn.execute("SELECT uid FROM venue_alias WHERE id = ?", (row["id"],))]
                     if aliases:
                         extra["aliases"] = aliases
-                return self.card(row, extra, outline)
+                return self.card(row, extra, outline, lang)
         return None
 
     # --- Ranking and cards ---------------------------------------------------------------------
@@ -242,7 +242,7 @@ class Library:
                 score += 0.05
         return {"_row": row, "distance": round(d), "inside": inside, "score": round(score, 4), "open": open_now}
 
-    def card(self, row, extra, outline=False):
+    def card(self, row, extra, outline=False, lang=None):
         cc = row["country_code"]
         number, street = row["street_number"], row["street"]
         street_address = None
@@ -269,6 +269,14 @@ class Library:
         for k in ("distance", "inside", "score", "open", "aliases"):
             if k in extra:
                 card[k] = extra[k]
+        if lang:
+            # The name in the requested language, when the database has it; the local
+            # name stays in local-name.
+            for code in (lang, lang.split("-")[0]):
+                other = (card["names"] or {}).get(code)
+                if other and other != card["name"]:
+                    card["local-name"], card["name"] = card["name"], other
+                    break
         if outline and row["outline"] is not None:
             card["outline"] = geometry.to_geojson(geometry.parse_wkb(row["outline"]))
         return {k: v for k, v in card.items() if v is not None and v != ""}

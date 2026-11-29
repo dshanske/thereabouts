@@ -82,16 +82,17 @@ class Handler(BaseHTTPRequestHandler):
                     lat, lon, radius=num(qs, "radius", 250), limit=num(qs, "limit", 10), q=arg(qs, "q"),
                     at=hours.parse_when(arg(qs, "at")), kinds=[k for k in arg(qs, "kinds").split(",") if k],
                     sort=arg(qs, "sort") or "rank", outline=arg(qs, "outline") in ("1", "true"),
-                    closed=arg(qs, "closed") in ("1", "true"))
+                    closed=arg(qs, "closed") in ("1", "true"), lang=lang(qs))
                 return self.send_json(200, {"items": items, "attribution": self.library.attribution()})
             if path == "/v1/containing":
                 lat, lon = coords(qs, "lat", "lon")
                 items = self.library.containing(lat, lon, limit=num(qs, "limit", 10),
                                                 outline=arg(qs, "outline") in ("1", "true"),
-                                                closed=arg(qs, "closed") in ("1", "true"))
+                                                closed=arg(qs, "closed") in ("1", "true"), lang=lang(qs))
                 return self.send_json(200, {"items": items, "attribution": self.library.attribution()})
             if path.startswith("/v1/venue/"):
-                card = self.library.get(unquote(path[len("/v1/venue/"):]), outline=arg(qs, "outline") != "0")
+                card = self.library.get(unquote(path[len("/v1/venue/"):]), outline=arg(qs, "outline") != "0",
+                                        lang=lang(qs))
                 if card is None:
                     return self.error(404, "no such venue")
                 return self.send_json(200, {"item": card, "attribution": self.library.attribution()})
@@ -110,8 +111,14 @@ class Handler(BaseHTTPRequestHandler):
             q = arg(qs, "text")
         radius_km = num(qs, "boundary.circle.radius", 0.25)
         cards = self.library.nearby(lat, lon, radius=radius_km * 1000, limit=num(qs, "size", 10), q=q,
-                                    sort="distance")
+                                    sort="distance", lang=lang(qs))
         return self.send_json(200, pelias.collection(cards, self.library.attribution()))
+
+
+def lang(qs):
+    """The language asked for: lang= (Pelias and Thereabouts), or none."""
+    v = arg(qs, "lang").lower()
+    return v if v and len(v) <= 12 and all(ch.isalnum() or ch == "-" for ch in v) else None
 
 
 def arg(qs, name):

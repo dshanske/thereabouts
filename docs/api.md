@@ -16,6 +16,7 @@ Venues near a point, best first.
 | `at` | | local time at the location, `2026-11-28T14:30`, to rank venues closed then lower |
 | `sort` | `rank` | `rank`, or `distance` (nearest first) |
 | `outline` | `0` | `1` adds each venue's outline as GeoJSON |
+| `lang` | | a language code (`en`, `de`, `pt-BR`): each venue's name in it where the database has one (`names`), with the local name in `local-name` |
 | `closed` | `0` | `1` includes venues that have closed (`status` `closed` or `temporarily_closed`), when the database holds them; they rank like open venues |
 
 Venues that repeat a better-ranked one are folded into it, with their uid in its `aliases`: the same name, status and kind (any kind for an Overture-only place), within 150 m or one inside the other's outline. These are mostly an OSM venue and an Overture copy the database's merge missed.
@@ -32,15 +33,15 @@ Ranking combines closeness, prominence (Wikidata, website, size, Overture confid
  "attribution": "© OpenStreetMap contributors (ODbL); Overture Maps Foundation (CDLA-Permissive-2.0)"}
 ```
 
-Field names follow [h-card](https://microformats.org/wiki/h-card) where one exists (`street-address`, `locality`, `postal-code`, `tel`, `url`, `photo`); the rest are Thereabouts' own: `uid`, `source`, `category`/`category-key` (OSM-style), `overture-category`, `email`, `wikipedia`, `wikidata`, `brand`, `cuisine`, `opening-hours`, `names` (language → name), `alt-names`, `socials`, `extra`, `prominence`, `confidence`, `area` (m²), `parent` (uid of the venue it's in), `distance` (m), `inside`, `score`, `aliases` (other uids of the same venue), `open` (`true`/`false` by the opening hours at `at`, absent when unknown), `status` (`closed` or `temporarily_closed` for a venue that has closed; absent for an open one). Fields with no value are left out. What a database holds depends on what its builder stored (`/v1/status` lists its features).
+Field names follow [h-card](https://microformats.org/wiki/h-card) where one exists (`street-address`, `locality`, `postal-code`, `tel`, `url`, `photo`); the rest are Thereabouts' own: `uid`, `source`, `category`/`category-key` (OSM-style), `overture-category`, `email`, `wikipedia`, `wikidata`, `brand`, `cuisine`, `opening-hours`, `names` (language → name), `alt-names`, `socials`, `extra`, `prominence`, `confidence`, `area` (m²), `parent` (uid of the venue it's in), `distance` (m), `inside`, `score`, `aliases` (other uids of the same venue), `local-name` (the local name, when `lang` gave another), `open` (`true`/`false` by the opening hours at `at`, absent when unknown), `status` (`closed` or `temporarily_closed` for a venue that has closed; absent for an open one). Fields with no value are left out. What a database holds depends on what its builder stored (`/v1/status` lists its features).
 
 ## `/v1/containing`
 
-Venues whose outline holds the point, smallest first: `lat`, `lon`, `limit` (10), `outline` (0), `closed` (0).
+Venues whose outline holds the point, smallest first: `lat`, `lon`, `limit` (10), `outline` (0), `closed` (0), `lang`.
 
 ## `/v1/venue/{uid}`
 
-One venue, with its outline: `/v1/venue/osm:way/313659704`. An alias (such as the Overture id of a place merged into an OSM venue) finds the venue too, and the card then has the venue's own `uid` and its `aliases`, so a client can update the uid it saved. `outline=0` leaves it out. A closed venue is returned with its `status`, whatever `closed` says, so a client can check whether a venue it saved has closed. 404 when unknown: not in any database, which after a rebuild may mean it is gone from the sources.
+One venue, with its outline: `/v1/venue/osm:way/313659704`. An alias (such as the Overture id of a place merged into an OSM venue) finds the venue too, and the card then has the venue's own `uid` and its `aliases`, so a client can update the uid it saved. `outline=0` leaves it out; `lang` as above. A closed venue is returned with its `status`, whatever `closed` says, so a client can check whether a venue it saved has closed. 404 when unknown: not in any database, which after a rebuild may mean it is gone from the sources.
 
 ## `/v1/status`
 
@@ -52,7 +53,7 @@ Server version and, for each database, its path, schema version, venue count, cl
 
 ## Pelias-compatible endpoints
 
-`/pelias/v1/reverse` (`point.lat`, `point.lon`, `boundary.circle.radius` in km, `size`) and `/pelias/v1/search` (`text`, `focus.point.lat`, `focus.point.lon`, `boundary.circle.*`, `size`) answer the subset of the [Pelias API](https://github.com/pelias/documentation) that venue clients use, as GeoJSON features with `layer`, `source`, `source_id`, `name`, address fields, `category` (Pelias taxonomy) and `addendum.osm`. For a client with a Pelias venue provider, set its Pelias URL to `http://HOST:PORT/pelias/v1`.
+`/pelias/v1/reverse` (`point.lat`, `point.lon`, `boundary.circle.radius` in km, `size`) and `/pelias/v1/search` (`text`, `focus.point.lat`, `focus.point.lon`, `boundary.circle.*`, `size`, `lang`) answer the subset of the [Pelias API](https://github.com/pelias/documentation) that venue clients use, as GeoJSON features with `layer`, `source`, `source_id`, `name`, address fields, `category` (Pelias taxonomy) and `addendum.osm`. For a client with a Pelias venue provider, set its Pelias URL to `http://HOST:PORT/pelias/v1`.
 
 ## Errors
 

@@ -120,6 +120,14 @@ class Queries(unittest.TestCase):
         self.assertEqual(card["uid"], "osm:node/2")
         self.assertEqual(card["aliases"], ["overture:cafe"])
 
+    def test_lang(self):
+        cafe = self.lib.get("osm:node/2", lang="de")
+        self.assertEqual((cafe["name"], cafe["local-name"]), ("Parkcafé", "Park Café"))
+        self.assertEqual(self.lib.get("osm:node/2", lang="de-AT")["name"], "Parkcafé")
+        shop = self.lib.get("overture:abc", lang="de")
+        self.assertEqual(shop["name"], "Corner Shop")
+        self.assertNotIn("local-name", shop)
+
     def test_file_without_status_column(self):
         tmp = tempfile.mkdtemp()
         try:
@@ -197,6 +205,12 @@ class Server(unittest.TestCase):
         self.assertEqual(body["features"][0]["properties"]["category"], ["retail"])
         status, body = self.get("/pelias/v1/reverse?point.lat=40.0002&point.lon=-75.0002&size=10&api_key=secret")
         self.assertNotIn("Old Diner", [x["properties"]["name"] for x in body["features"]])
+
+    def test_lang_parameter(self):
+        _, body = self.get("/v1/nearby?lat=40.0001&lon=-75.0001&lang=de&key=secret")
+        self.assertIn("Parkcafé", [c["name"] for c in body["items"]])
+        _, body = self.get("/pelias/v1/reverse?point.lat=40.0001&point.lon=-75.0001&lang=de&api_key=secret")
+        self.assertIn("Parkcafé", [f["properties"]["name"] for f in body["features"]])
 
     def test_closed_parameter(self):
         q = "lat=40.0002&lon=-75.0002&radius=200&key=secret"
