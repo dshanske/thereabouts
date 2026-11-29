@@ -6,6 +6,7 @@ A small, self-hosted venue server: "what places are near here?" for check-ins an
 - **Containing venues**: the café, the mall it's in and the park around it, smallest first.
 - **Names in the client's language** (`lang=en`) where the database has them, with the local name alongside.
 - **Closed venues**, when the database holds them, only when asked for (`closed=1`), for posts about the past.
+- **Venues inside venues**: each venue's parent and ancestors (the shop, its terminal, the airport), and the children of a venue.
 - **Full details** of a venue: address, website, phone, Wikidata, opening hours, names in other languages, its outline and the venue it's part of.
 - **A Pelias-compatible subset**, so clients with a Pelias venue provider (such as Simple Location) can use it unchanged.
 
@@ -38,7 +39,7 @@ See `examples/docker-compose.yml` for serving two Geogrist servers' databases fr
 
 ## API
 
-`/v1/nearby`, `/v1/containing`, `/v1/venue/{uid}`, `/v1/status`, `/health`, and the Pelias-compatible `/pelias/v1/reverse` and `/pelias/v1/search`. See [docs/api.md](docs/api.md).
+`/v1/nearby`, `/v1/containing`, `/v1/venue/{uid}`, `/v1/venue/{uid}/children`, `/v1/status`, `/health`, and the Pelias-compatible `/pelias/v1/reverse` and `/pelias/v1/search`. See [docs/api.md](docs/api.md).
 
 ## Building databases
 

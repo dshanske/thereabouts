@@ -193,9 +193,8 @@ class Library:
         hits.sort(key=lambda r: r["area"] or 0)
         return [self.card(r, {"distance": 0, "inside": True}, outline, lang) for r in hits[:limit]]
 
-    def get(self, uid, outline=False, lang=None):
-        """One venue by its uid, or by an alias (the Overture id of a place merged into an
-        OSM venue); the card then has the venue's own uid."""
+    def _find(self, uid):
+        """(database, row) of a venue by its uid or an alias, or (None, None)."""
         for db in self.dbs.values():
             conn = db.conn()
             row = conn.execute("SELECT * FROM venue WHERE uid = ?", (uid,)).fetchone()
@@ -203,13 +202,54 @@ class Library:
                 row = conn.execute("SELECT v.* FROM venue_alias a JOIN venue v ON v.id = a.id WHERE a.uid = ?",
                                    (uid,)).fetchone()
             if row:
-                extra = {}
-                if db.has_alias:
-                    aliases = [r[0] for r in conn.execute("SELECT uid FROM venue_alias WHERE id = ?", (row["id"],))]
-                    if aliases:
-                        extra["aliases"] = aliases
-                return self.card(row, extra, outline, lang)
-        return None
+                return db, row
+        return None, None
+
+    def get(self, uid, outline=False, lang=None):
+        """One venue by its uid, or by an alias (the Overture id of a place merged into an
+        OSM venue); the card then has the venue's own uid. With its ancestors: the venues
+        it is part of, nearest first (the terminal, then the airport)."""
+        db, row = self._find(uid)
+        if row is None:
+            return None
+        extra = {}
+        conn = db.conn()
+        if db.has_alias:
+            aliases = [r[0] for r in conn.execute("SELECT uid FROM venue_alias WHERE id = ?", (row["id"],))]
+            if aliases:
+                extra["aliases"] = aliases
+        ancestors, parent, seen = [], row["parent"], {row["uid"]}
+        while parent and parent not in seen and len(ancestors) < 10:
+            seen.add(parent)
+            pdb, prow = self._find(parent)
+            if prow is None:
+                break
+            brief = self.card(prow, {}, False, lang)
+            ancestors.append({k: brief[k] for k in ("uid", "name", "category", "category-key") if k in brief})
+            parent = prow["parent"]
+        if ancestors:
+            extra["ancestors"] = ancestors
+        return self.card(row, extra, outline, lang)
+
+    def children(self, uid, limit=50, kinds=None, closed=False, lang=None, outline=False):
+        """The venues whose parent is this one (by uid or alias), most prominent first, closed
+        ones (with closed=True) last.
+        None when the venue is unknown."""
+        _, row = self._find(uid)
+        if row is None:
+            return None
+        limit = max(1, min(int(limit), 200))
+        sql, args = "SELECT v.* FROM venue v WHERE v.parent = ?", [row["uid"]]
+        if kinds:
+            sql += f" AND v.category_key IN ({', '.join('?' for _ in kinds)})"
+            args += list(kinds)
+        found = []
+        for db in self.dbs.values():
+            conn = db.conn()
+            found += conn.execute(sql + _open_only(db, closed), args).fetchall()
+        found.sort(key=lambda r: ("status" in r.keys() and r["status"] is not None,
+                                  -(r["prominence"] or 0), -(r["area"] or 0), r["name"]))
+        return [self.card(r, {}, outline, lang) for r in found[:limit]]
 
     # --- Ranking and cards ---------------------------------------------------------------------
 
@@ -266,7 +306,7 @@ class Library:
         }
         if "status" in row.keys() and row["status"]:
             card["status"] = row["status"]
-        for k in ("distance", "inside", "score", "open", "aliases"):
+        for k in ("distance", "inside", "score", "open", "aliases", "ancestors"):
             if k in extra:
                 card[k] = extra[k]
         if lang:

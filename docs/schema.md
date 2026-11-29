@@ -42,6 +42,10 @@ One row per venue. Only `uid`, `source`, `name`, `lat` and `lon` are required; l
 
 `CREATE TABLE venue_alias (uid TEXT PRIMARY KEY, id INTEGER NOT NULL) WITHOUT ROWID`, optional: other identifiers of a venue, such as the Overture id of a place merged into an OSM venue. `/v1/venue/{uid}` finds a venue by an alias too.
 
+### Indexes
+
+Recommended: `CREATE INDEX venue_parent ON venue (parent) WHERE parent IS NOT NULL`, for `/v1/venue/{uid}/children`. Without it that endpoint scans the whole table.
+
 ### `venue_rtree`
 
 `CREATE VIRTUAL TABLE venue_rtree USING rtree(id, min_lon, max_lon, min_lat, max_lat)`: one row per venue, `id` = `venue.id`, the bounding box of its outline, or its point.

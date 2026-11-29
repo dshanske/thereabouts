@@ -90,6 +90,14 @@ class Handler(BaseHTTPRequestHandler):
                                                 outline=arg(qs, "outline") in ("1", "true"),
                                                 closed=arg(qs, "closed") in ("1", "true"), lang=lang(qs))
                 return self.send_json(200, {"items": items, "attribution": self.library.attribution()})
+            if path.startswith("/v1/venue/") and path.endswith("/children"):
+                items = self.library.children(
+                    unquote(path[len("/v1/venue/"):-len("/children")]), limit=num(qs, "limit", 50),
+                    kinds=[k for k in arg(qs, "kinds").split(",") if k], closed=arg(qs, "closed") in ("1", "true"),
+                    lang=lang(qs), outline=arg(qs, "outline") in ("1", "true"))
+                if items is None:
+                    return self.error(404, "no such venue")
+                return self.send_json(200, {"items": items, "attribution": self.library.attribution()})
             if path.startswith("/v1/venue/"):
                 card = self.library.get(unquote(path[len("/v1/venue/"):]), outline=arg(qs, "outline") != "0",
                                         lang=lang(qs))
@@ -100,7 +108,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.pelias(path, qs)
         except ValueError as e:
             return self.error(400, str(e))
-        return self.error(404, "unknown endpoint; see /v1/nearby, /v1/containing, /v1/venue/{uid}, /v1/status")
+        return self.error(404, "unknown endpoint; see /v1/nearby, /v1/containing, /v1/venue/{uid}, /v1/venue/{uid}/children, /v1/status")
 
     def pelias(self, path, qs):
         if path.endswith("/reverse"):

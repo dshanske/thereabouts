@@ -128,6 +128,17 @@ class Queries(unittest.TestCase):
         self.assertEqual(shop["name"], "Corner Shop")
         self.assertNotIn("local-name", shop)
 
+    def test_children_and_ancestors(self):
+        self.assertEqual([c["name"] for c in self.lib.children("osm:way/1")], ["Park Café"])
+        self.assertEqual([c["name"] for c in self.lib.children("osm:way/1", closed=True)], ["Park Café", "Old Diner"])
+        self.assertEqual(self.lib.children("osm:way/1", kinds=["shop"]), [])
+        self.assertEqual(self.lib.children("osm:way/3"), [])
+        self.assertIsNone(self.lib.children("osm:way/404"))
+        cafe = self.lib.get("overture:cafe")
+        self.assertEqual(cafe["ancestors"], [{"uid": "osm:way/1", "name": "Riverside Park", "category": "park",
+                                              "category-key": "leisure"}])
+        self.assertNotIn("ancestors", self.lib.get("osm:way/1"))
+
     def test_file_without_status_column(self):
         tmp = tempfile.mkdtemp()
         try:
@@ -211,6 +222,13 @@ class Server(unittest.TestCase):
         self.assertIn("Parkcafé", [c["name"] for c in body["items"]])
         _, body = self.get("/pelias/v1/reverse?point.lat=40.0001&point.lon=-75.0001&lang=de&api_key=secret")
         self.assertIn("Parkcafé", [f["properties"]["name"] for f in body["features"]])
+
+    def test_children_endpoint(self):
+        status, body = self.get("/v1/venue/osm:way/1/children?key=secret")
+        self.assertEqual((status, [c["name"] for c in body["items"]]), (200, ["Park Café"]))
+        self.assertEqual(self.get("/v1/venue/osm:way/404/children?key=secret")[0], 404)
+        status, body = self.get("/v1/venue/osm:node/2?key=secret")
+        self.assertEqual(body["item"]["ancestors"][0]["uid"], "osm:way/1")
 
     def test_closed_parameter(self):
         q = "lat=40.0002&lon=-75.0002&radius=200&key=secret"
