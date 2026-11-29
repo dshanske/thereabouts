@@ -1,4 +1,4 @@
-# Venue database, schema version 1
+# Venue database, schema versions 1 and 2
 
 Thereabouts serves SQLite files in this layout. [Geogrist](https://github.com/dshanske/geogrist) writes them (`venues = true`), but any tool can. A server reads every `*.sqlite` file under its data folders, so one server can answer for several regions, and a file can be replaced at any time by writing a new file and renaming it over the old one: the server switches to it on the next request.
 
@@ -6,7 +6,7 @@ Thereabouts serves SQLite files in this layout. [Geogrist](https://github.com/ds
 
 ### `meta`
 
-`key TEXT PRIMARY KEY, value TEXT`. Required: `schema_version` (`1`). Recommended: `built_at` (ISO 8601 UTC), `generator`, `generator_version`, `count`, `regions` (JSON list), `features` (JSON object of what was stored), `attribution` (text clients should show, such as "© OpenStreetMap contributors (ODbL)").
+`key TEXT PRIMARY KEY, value TEXT`. Required: `schema_version` (`1`, or `2` when the file holds closed venues). Recommended: `closed` (how many venues are closed), `built_at` (ISO 8601 UTC), `generator`, `generator_version`, `count`, `regions` (JSON list), `features` (JSON object of what was stored), `attribution` (text clients should show, such as "© OpenStreetMap contributors (ODbL)").
 
 ### `venue`
 
@@ -36,6 +36,7 @@ One row per venue. Only `uid`, `source`, `name`, `lat` and `lon` are required; l
 | `area` | REAL | square metres of the outline |
 | `parent` | TEXT | `uid` of the smallest venue whose outline contains this one |
 | `outline` | BLOB | WKB Polygon or MultiPolygon, longitude/latitude (EPSG:4326) |
+| `status` | TEXT | NULL for an open venue; `closed` (for good) or `temporarily_closed`. Servers leave closed venues out unless asked. |
 
 ### `venue_rtree`
 
@@ -47,4 +48,6 @@ One row per venue. Only `uid`, `source`, `name`, `lat` and `lon` are required; l
 
 ## Compatibility
 
-A new column, table or `meta` key keeps the version at 1; servers ignore what they don't know. Removing or changing the meaning of anything above makes a new version, and a server refuses a version it doesn't read.
+A new column, table or `meta` key keeps the version; servers ignore what they don't know. Removing or changing the meaning of anything above makes a new version, and a server refuses a version it doesn't read.
+
+Version 2 adds closed venues. A version 1 server would show them as open, so a file that holds any is version 2. A file with the `status` column but no closed venues may stay version 1. Thereabouts 0.2 reads both.

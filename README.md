@@ -4,6 +4,7 @@ A small, self-hosted venue server: "what places are near here?" for check-ins an
 
 - **Nearby venues**, ranked by closeness, prominence, whether you're inside the venue's outline, and, given a local time, whether it was open then. Name search by word prefixes.
 - **Containing venues**: the café, the mall it's in and the park around it, smallest first.
+- **Closed venues**, when the database holds them, only when asked for (`closed=1`), for posts about the past.
 - **Full details** of a venue: address, website, phone, Wikidata, opening hours, names in other languages, its outline and the venue it's part of.
 - **A Pelias-compatible subset**, so clients with a Pelias venue provider (such as Simple Location) can use it unchanged.
 
@@ -50,6 +51,7 @@ With Geogrist, set `venues = true` on a server in its `pipeline.toml`; each part
 | `venue_extra_kinds` | `true` | airports, stations, peaks, beaches, squares, national parks, named buildings |
 | `venue_ranking` | `true` | prominence and Overture confidence |
 | `venue_details` | `true` | Wikidata, brand, cuisine, socials, email, names in other languages |
+| `venue_closed` | `false` | also closed venues (OSM `disused:`/`was:` objects, Overture places marked closed), which the API shows only with `closed=1` |
 
 ## Testing
 

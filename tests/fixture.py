@@ -1,4 +1,4 @@
-"""A tiny venue database in schema version 1, for tests."""
+"""A tiny venue database (schema version 2, or 1 without closed venues), for tests."""
 
 import json
 import sqlite3
@@ -12,7 +12,7 @@ CREATE TABLE venue (
     street_number TEXT, street TEXT, locality TEXT, region TEXT, postcode TEXT, country_code TEXT,
     url TEXT, phone TEXT, email TEXT, photo TEXT, wikipedia TEXT, wikidata TEXT, brand TEXT,
     cuisine TEXT, opening_hours TEXT, names TEXT, alt_names TEXT, socials TEXT, extra TEXT,
-    confidence REAL, prominence REAL, area REAL, parent TEXT, outline BLOB);
+    confidence REAL, prominence REAL, area REAL, parent TEXT, outline BLOB{status});
 CREATE VIRTUAL TABLE venue_rtree USING rtree(id, min_lon, max_lon, min_lat, max_lat);
 CREATE VIRTUAL TABLE venue_fts USING fts5(name, alt_names, content='venue', content_rowid='id',
                                           tokenize='unicode61 remove_diacritics 2');
@@ -31,7 +31,8 @@ def square(lon, lat, half):
             (lon - half, lat + half), (lon - half, lat - half)]
 
 
-# A park with a café inside it, a closed museum next door, and a shop further away.
+# A park with a café inside it, a museum next door closed by its hours, a shop further away,
+# and a diner in the park that has closed for good (version 2 only).
 VENUES = [
     dict(uid="osm:way/1", source="osm", name="Riverside Park", category_key="leisure", category="park",
          lat=40.0, lon=-75.0, prominence=0.6, area=1_000_000, outline=square(-75.0, 40.0, 0.005)),
@@ -44,13 +45,17 @@ VENUES = [
          area=5000, outline=square(-74.994, 40.0, 0.0003)),
     dict(uid="overture:abc", source="overture", name="Corner Shop", category_key="shop", category="convenience",
          lat=40.002, lon=-75.0, confidence=0.9, prominence=0.29, country_code="US"),
+    dict(uid="osm:node/5", source="osm", name="Old Diner", category_key="amenity", category="restaurant",
+         lat=40.0002, lon=-75.0002, parent="osm:way/1", prominence=0.3, status="closed",
+         outline=square(-75.0002, 40.0002, 0.00005)),
 ]
 
 
-def build(path):
+def build(path, version=2):
     db = sqlite3.connect(path)
-    db.executescript(DDL)
-    for i, v in enumerate(VENUES, 1):
+    db.executescript(DDL.format(status=", status TEXT" if version >= 2 else ""))
+    venues = [v for v in VENUES if version >= 2 or "status" not in v]
+    for i, v in enumerate(venues, 1):
         row = dict(v)
         ring = row.pop("outline", None)
         if ring:
@@ -68,7 +73,7 @@ def build(path):
             box = (v["lon"], v["lon"], v["lat"], v["lat"])
         db.execute("INSERT INTO venue_rtree VALUES (?, ?, ?, ?, ?)", (i, *box))
     db.execute("INSERT INTO venue_fts (rowid, name, alt_names) SELECT id, name, coalesce(alt_names, '') FROM venue")
-    db.executemany("INSERT INTO meta VALUES (?, ?)", [("schema_version", "1"), ("count", str(len(VENUES))),
+    db.executemany("INSERT INTO meta VALUES (?, ?)", [("schema_version", str(version)), ("count", str(len(venues))),
                                                       ("attribution", "test data")])
     db.commit()
     db.close()

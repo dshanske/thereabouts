@@ -99,6 +99,29 @@ class Queries(unittest.TestCase):
         self.assertEqual(card["url"], "https://en.wikipedia.org/wiki/Museum_of_Things")
         self.assertIsNone(self.lib.get("osm:way/404"))
 
+    def test_closed_venues_only_when_asked(self):
+        self.assertNotIn("Old Diner", [c["name"] for c in self.lib.nearby(40.0002, -75.0002, radius=200)])
+        self.assertNotIn("Old Diner", [c["name"] for c in self.lib.containing(40.0002, -75.0002)])
+        items = self.lib.nearby(40.0002, -75.0002, radius=200, closed=True)
+        diner = next(c for c in items if c["name"] == "Old Diner")
+        self.assertEqual(diner["status"], "closed")
+        self.assertNotIn("status", next(c for c in items if c["name"] == "Park Café"))
+        self.assertEqual([c["name"] for c in self.lib.containing(40.0002, -75.0002, closed=True)],
+                         ["Old Diner", "Riverside Park"])
+        self.assertEqual(self.lib.get("osm:node/5")["status"], "closed")
+
+    def test_version_1_file(self):
+        tmp = tempfile.mkdtemp()
+        try:
+            fixture.build(os.path.join(tmp, "old.sqlite"), version=1)
+            lib = Library([tmp])
+            self.assertEqual(lib.status()["databases"][0]["schema_version"], "1")
+            names = [c["name"] for c in lib.nearby(40.0002, -75.0002, radius=200, closed=True)]
+            self.assertIn("Park Café", names)
+            self.assertNotIn("Old Diner", names)
+        finally:
+            shutil.rmtree(tmp)
+
     def test_replaced_file_is_reloaded(self):
         before = len(self.lib.nearby(40.0, -75.0, radius=1000))
         new = self.path + ".new"
@@ -162,6 +185,17 @@ class Server(unittest.TestCase):
                                 "&boundary.circle.radius=1&api_key=secret")
         self.assertEqual([x["properties"]["name"] for x in body["features"]], ["Corner Shop"])
         self.assertEqual(body["features"][0]["properties"]["category"], ["retail"])
+        status, body = self.get("/pelias/v1/reverse?point.lat=40.0002&point.lon=-75.0002&size=10&api_key=secret")
+        self.assertNotIn("Old Diner", [x["properties"]["name"] for x in body["features"]])
+
+    def test_closed_parameter(self):
+        q = "lat=40.0002&lon=-75.0002&radius=200&key=secret"
+        _, body = self.get("/v1/nearby?" + q)
+        self.assertNotIn("Old Diner", [c["name"] for c in body["items"]])
+        _, body = self.get("/v1/nearby?closed=1&" + q)
+        self.assertIn("Old Diner", [c["name"] for c in body["items"]])
+        _, body = self.get("/v1/containing?closed=1&" + q)
+        self.assertEqual(body["items"][0]["status"], "closed")
 
 
 if __name__ == "__main__":

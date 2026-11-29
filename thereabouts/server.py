@@ -81,12 +81,14 @@ class Handler(BaseHTTPRequestHandler):
                 items = self.library.nearby(
                     lat, lon, radius=num(qs, "radius", 250), limit=num(qs, "limit", 10), q=arg(qs, "q"),
                     at=hours.parse_when(arg(qs, "at")), kinds=[k for k in arg(qs, "kinds").split(",") if k],
-                    sort=arg(qs, "sort") or "rank", outline=arg(qs, "outline") in ("1", "true"))
+                    sort=arg(qs, "sort") or "rank", outline=arg(qs, "outline") in ("1", "true"),
+                    closed=arg(qs, "closed") in ("1", "true"))
                 return self.send_json(200, {"items": items, "attribution": self.library.attribution()})
             if path == "/v1/containing":
                 lat, lon = coords(qs, "lat", "lon")
                 items = self.library.containing(lat, lon, limit=num(qs, "limit", 10),
-                                                outline=arg(qs, "outline") in ("1", "true"))
+                                                outline=arg(qs, "outline") in ("1", "true"),
+                                                closed=arg(qs, "closed") in ("1", "true"))
                 return self.send_json(200, {"items": items, "attribution": self.library.attribution()})
             if path.startswith("/v1/venue/"):
                 card = self.library.get(unquote(path[len("/v1/venue/"):]), outline=arg(qs, "outline") != "0")

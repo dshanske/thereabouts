@@ -1,4 +1,4 @@
-"""Venue databases (schema version 1, docs/schema.md): finding, reloading and querying them."""
+"""Venue databases (schema versions 1 and 2, docs/schema.md): finding, reloading and querying them."""
 
 import glob
 import json
@@ -10,7 +10,7 @@ import threading
 
 from . import geometry, hours
 
-SCHEMA_VERSIONS = {1}
+SCHEMA_VERSIONS = {1, 2}
 MAX_RADIUS = 5000
 MAX_LIMIT = 50
 # Countries writing the house number after the street.
@@ -26,12 +26,15 @@ class Database:
         self._local = threading.local()
         self.meta = {}
         self.inode = None
+        self.has_status = False
         self._load_meta()
 
     def _load_meta(self):
         st = os.stat(self.path)
         with sqlite3.connect(f"file:{self.path}?mode=ro", uri=True) as db:
             meta = dict(db.execute("SELECT key, value FROM meta"))
+            # Version 2 files can hold closed venues, in the status column.
+            has_status = "status" in {r[1] for r in db.execute("PRAGMA table_info(venue)")}
         version = int(meta.get("schema_version", 0))
         if version not in SCHEMA_VERSIONS:
             raise ValueError(f"{self.path}: schema version {version}, this server reads {sorted(SCHEMA_VERSIONS)}")
@@ -41,7 +44,7 @@ class Database:
                     meta[k] = json.loads(meta[k])
                 except ValueError:
                     pass
-        self.meta, self.inode = meta, st.st_ino
+        self.meta, self.inode, self.has_status = meta, st.st_ino, has_status
 
     def conn(self):
         try:
@@ -56,6 +59,11 @@ class Database:
             c.row_factory = sqlite3.Row
             self._local.conn, self._local.inode = c, self.inode
         return c
+
+
+def _open_only(db, closed):
+    """The SQL condition leaving out closed venues, unless they were asked for."""
+    return " AND v.status IS NULL" if db.has_status and not closed else ""
 
 
 class Library:
@@ -86,7 +94,8 @@ class Library:
                 del self.dbs[f]
 
     def status(self):
-        return {"databases": [{"path": d.path, **{k: d.meta.get(k) for k in ("count", "built_at", "generator",
+        return {"databases": [{"path": d.path, **{k: d.meta.get(k) for k in ("schema_version", "count", "closed",
+                                                                              "built_at", "generator",
                                                                               "generator_version", "regions",
                                                                               "features", "attribution")}}
                               for d in self.dbs.values()],
@@ -97,7 +106,9 @@ class Library:
 
     # --- Queries --------------------------------------------------------------------------
 
-    def nearby(self, lat, lon, radius=250, limit=10, q="", at=None, kinds=None, sort="rank", outline=False):
+    def nearby(self, lat, lon, radius=250, limit=10, q="", at=None, kinds=None, sort="rank", outline=False,
+               closed=False):
+        """Venues near the point, best first. Closed venues (status set) only with closed=True."""
         radius = max(10, min(float(radius), MAX_RADIUS))
         limit = max(1, min(int(limit), MAX_LIMIT))
         x0, x1, y0, y1 = geometry.bbox(lat, lon, radius)
@@ -112,7 +123,8 @@ class Library:
         sql = f"SELECT v.* FROM venue v JOIN venue_rtree t ON t.id = v.id WHERE {' AND '.join(where)}"
         found = []
         for db in self.dbs.values():
-            for row in db.conn().execute(sql, args):
+            conn = db.conn()
+            for row in conn.execute(sql + _open_only(db, closed), args):
                 d, inside = self._distance(row, lat, lon)
                 if d > radius:
                     continue
@@ -122,14 +134,15 @@ class Library:
         items.sort(key=key)
         return [self.card(c.pop("_row"), c, outline) for c in items[:limit]]
 
-    def containing(self, lat, lon, limit=10, outline=False):
-        """Venues whose outline holds the point, smallest first."""
+    def containing(self, lat, lon, limit=10, outline=False, closed=False):
+        """Venues whose outline holds the point, smallest first. Closed ones only with closed=True."""
         limit = max(1, min(int(limit), MAX_LIMIT))
         sql = ("SELECT v.* FROM venue v JOIN venue_rtree t ON t.id = v.id WHERE v.outline IS NOT NULL "
                "AND t.min_lon <= ? AND t.max_lon >= ? AND t.min_lat <= ? AND t.max_lat >= ?")
         hits = []
         for db in self.dbs.values():
-            for row in db.conn().execute(sql, (lon, lon, lat, lat)):
+            conn = db.conn()
+            for row in conn.execute(sql + _open_only(db, closed), (lon, lon, lat, lat)):
                 if geometry.contains(geometry.parse_wkb(row["outline"]), lat, lon):
                     hits.append(row)
         hits.sort(key=lambda r: r["area"] or 0)
@@ -195,6 +208,8 @@ class Library:
             "extra": _json(row["extra"]), "prominence": row["prominence"], "confidence": row["confidence"],
             "area": round(row["area"]) if row["area"] else None, "parent": row["parent"],
         }
+        if "status" in row.keys() and row["status"]:
+            card["status"] = row["status"]
         for k in ("distance", "inside", "score", "open"):
             if k in extra:
                 card[k] = extra[k]
