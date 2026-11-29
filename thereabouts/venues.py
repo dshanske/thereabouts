@@ -138,6 +138,11 @@ class Library:
                 del self.dbs[f]
 
     def status(self):
+        for d in self.dbs.values():
+            try:
+                d.conn()  # picks up a replaced file, so the status isn't the old one's
+            except (OSError, sqlite3.Error, ValueError):
+                pass
         return {"databases": [{"path": d.path, **{k: d.meta.get(k) for k in ("schema_version", "count", "closed",
                                                                               "built_at", "generator",
                                                                               "generator_version", "regions",

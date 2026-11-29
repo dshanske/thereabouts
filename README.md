@@ -55,6 +55,19 @@ With Geogrist, set `venues = true` on a server in its `pipeline.toml`; each part
 | `venue_details` | `true` | Wikidata, brand, cuisine, socials, email, names in other languages |
 | `venue_closed` | `false` | also closed venues (OSM `disused:`/`was:` objects, Overture places marked closed), which the API shows only with `closed=1` |
 
+## Storage and memory
+
+The server itself uses about 50 MB of memory, whatever the size of its databases. Queries read the database files, so RAM the operating system can use as file cache, ideally the size of the databases, and an SSD keep them fast. Database sizes are about 0.5 KB per venue. Built by Geogrist with its default settings, as estimated from a November 2026 deployment (±30%; Geogrist's README has the details):
+
+| Region | Venues | Database |
+|---|---|---|
+| US Northeast and Florida (measured) | 2.2 million | 1.05 GB |
+| United States | ~9.5 million | ~5 GB |
+| Europe | ~18 million | ~9 GB |
+| Planet | ~50 million | ~25 GB |
+
+With closed venues, add about 3%.
+
 ## Testing
 
 ```sh

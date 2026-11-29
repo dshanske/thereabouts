@@ -159,7 +159,12 @@ class Queries(unittest.TestCase):
         db.execute("DELETE FROM venue WHERE uid = 'osm:way/3'")
         db.commit()
         db.close()
+        db = sqlite3.connect(new)
+        db.execute("UPDATE meta SET value = '4' WHERE key = 'count'")
+        db.commit()
+        db.close()
         os.replace(new, self.path)
+        self.assertEqual(self.lib.status()["databases"][0]["count"], "4")  # before any query
         self.assertEqual(len(self.lib.nearby(40.0, -75.0, radius=1000)), before - 1)
         fixture.build(new)
         os.replace(new, self.path)
