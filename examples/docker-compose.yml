@@ -5,6 +5,7 @@ services:
   thereabouts:
     image: thereabouts            # docker build -t thereabouts .
     restart: unless-stopped
+    mem_limit: 256m               # it uses about 25-50 MB; databases are read through the file cache
     ports: ["127.0.0.1:3040:8080"]
     environment:
       THEREABOUTS_DATA: /data/home:/data/travel

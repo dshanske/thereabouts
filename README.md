@@ -55,6 +55,15 @@ With Geogrist, set `venues = true` on a server in its `pipeline.toml`; each part
 | `venue_details` | `true` | Wikidata, brand, cuisine, socials, email, names in other languages |
 | `venue_closed` | `false` | also closed venues (OSM `disused:`/`was:` objects, Overture places marked closed), which the API shows only with `closed=1` |
 
+## Running it unattended
+
+- **Rebuilds need no restart.** A database replaced on disk (a new file renamed over the old one) is used from the next request, and new or removed files are noticed within `THEREABOUTS_RESCAN` seconds. Restart or recreate the container only for a new Thereabouts image (`docker compose up -d thereabouts` does nothing when the image hasn't changed, so a nightly job can always run it).
+- **Mount the databases read-only** (`:ro`); the server never writes them.
+- **Limits.** It needs little: about 25–50 MB of memory serving two databases with 3.6 million venues. A cap such as `mem_limit: 256m` is safe if you want one. Give it no CPU limit, since queries are short. The memory that matters is the operating system's file cache for the databases (see below), which a container limit doesn't count.
+- **Health.** The image has a healthcheck on `/health`, which needs no key, so `docker ps` shows whether it is up and how many databases it serves.
+- **Exposure.** Bind it to localhost or a private network, or put it behind a reverse proxy with HTTPS. Keys travel in the query string or a header, and requests carry coordinates.
+- **Backups.** Only the keys file (`THEREABOUTS_KEYS_FILE`) is worth backing up. The databases are rebuilt by their builder.
+
 ## Storage and memory
 
 The server itself uses about 50 MB of memory, whatever the size of its databases. Queries read the database files, so RAM the operating system can use as file cache, ideally the size of the databases, and an SSD keep them fast. Database sizes are about 0.5 KB per venue. Built by Geogrist with its default settings, as estimated from a November 2026 deployment (±30%; Geogrist's README has the details):
